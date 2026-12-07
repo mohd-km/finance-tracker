@@ -1,0 +1,59 @@
+{
+  "currency": "USD",
+  "recurring": [
+    { "id": "rec-rent", "name": "Apartment Rent", "category": "Housing", "amount": 1650, "billingCycle": "monthly", "priority": "essential", "dueDay": 1, "account": "Checking *1042", "paidMonths": ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"] },
+    { "id": "rec-fiber", "name": "Home Fiber Broadband", "category": "Utilities", "amount": 65, "billingCycle": "monthly", "priority": "essential", "dueDay": 5, "account": "Checking *1042", "paidMonths": ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"] },
+    { "id": "rec-power", "name": "City Electric Utility", "category": "Utilities", "amount": 88, "billingCycle": "monthly", "priority": "essential", "dueDay": 12, "account": "Checking *1042", "paidMonths": ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11"] },
+    { "id": "rec-cloud", "name": "Cloud Server & Storage", "category": "Software", "amount": 24, "billingCycle": "monthly", "priority": "essential", "dueDay": 3, "account": "Travel Card *8814", "paidMonths": ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"] },
+    { "id": "rec-ide", "name": "Code Assistant Pro", "category": "Software", "amount": 20, "billingCycle": "monthly", "priority": "essential", "dueDay": 8, "account": "Travel Card *8814", "paidMonths": ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"] },
+    { "id": "rec-domain", "name": "Domain & DNS Annual", "category": "Software", "amount": 144, "billingCycle": "yearly", "priority": "essential", "dueDay": 15, "account": "Travel Card *8814", "paidMonths": ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"] },
+    { "id": "rec-gym", "name": "Neighborhood Fitness Club", "category": "Subscriptions", "amount": 135, "billingCycle": "quarterly", "priority": "personal", "dueDay": 10, "account": "Travel Card *8814", "paidMonths": ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"] },
+    { "id": "rec-music", "name": "Music Streaming Family", "category": "Subscriptions", "amount": 16, "billingCycle": "monthly", "priority": "personal", "dueDay": 19, "account": "Travel Card *8814", "paidMonths": ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11"] },
+    { "id": "rec-cowork", "name": "Flex Desk Pass", "category": "Housing", "amount": 180, "billingCycle": "monthly", "priority": "temporary", "dueDay": 4, "account": "Travel Card *8814", "paidMonths": ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"] },
+    { "id": "rec-health", "name": "Health Insurance Premium", "category": "Insurance", "amount": 1140, "billingCycle": "yearly", "priority": "essential", "dueDay": 1, "account": "Checking *1042", "paidMonths": ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"] }
+  ],
+  "transactions": [
+    { "id": "tx-202612-01", "messageId": "msg-1201", "date": "2026-12-01", "merchant": "Greenleaf Market", "amount": 74, "category": "Food", "subcategory": "", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202612-02", "messageId": "msg-1202", "date": "2026-12-02", "merchant": "Metro Cab Ride", "amount": 22, "category": "Travel", "subcategory": "Cab", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202612-03", "messageId": "msg-1203", "date": "2026-12-02", "merchant": "Harbor Coffee Roasters", "amount": 14, "category": "Food", "subcategory": "", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202612-04", "messageId": "msg-1204", "date": "2026-12-03", "merchant": "Delta Airlines Ticket", "amount": 268, "category": "Travel", "subcategory": "Flight", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202612-05", "messageId": "msg-1205", "date": "2026-12-03", "merchant": "City Pharmacy Clinic", "amount": 38, "category": "Health", "subcategory": "Medical", "account": "Checking *1042", "source": "email" },
+    { "id": "tx-202612-06", "messageId": "msg-1206", "date": "2026-12-04", "merchant": "Nordic Home Goods", "amount": 92, "category": "Shopping", "subcategory": "", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202612-07", "messageId": "msg-1207", "date": "2026-12-05", "merchant": "Riverside Bistro", "amount": 48, "category": "Food", "subcategory": "", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202612-08", "messageId": "msg-1208", "date": "2026-12-05", "merchant": "Corner Barber & Hygiene", "amount": 29, "category": "Health", "subcategory": "Hygiene", "account": "Cash", "source": "manual" },
+    { "id": "tx-202612-09", "messageId": "msg-1209", "date": "2026-12-06", "merchant": "Downtown Cinema Tickets", "amount": 32, "category": "Entertainment", "subcategory": "", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202612-10", "messageId": "msg-1210", "date": "2026-12-06", "merchant": "Amtrak Regional Rail", "amount": 54, "category": "Travel", "subcategory": "Train", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202612-11", "messageId": "msg-1211", "date": "2026-12-07", "merchant": "Trader Market Groceries", "amount": 66, "category": "Food", "subcategory": "", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202612-12", "messageId": "msg-1212", "date": "2026-12-07", "merchant": "Harborview Hotel Stay", "amount": 185, "category": "Travel", "subcategory": "Hotel", "account": "Travel Card *8814", "source": "email" },
+
+    { "id": "tx-202611-01", "messageId": "msg-1101", "date": "2026-11-03", "merchant": "Greenleaf Market", "amount": 195, "category": "Food", "subcategory": "", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202611-02", "messageId": "msg-1102", "date": "2026-11-08", "merchant": "Amazon Books & Gear", "amount": 148, "category": "Shopping", "subcategory": "", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202611-03", "messageId": "msg-1103", "date": "2026-11-12", "merchant": "Uber Airport Cab", "amount": 64, "category": "Travel", "subcategory": "Cab", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202611-04", "messageId": "msg-1104", "date": "2026-11-16", "merchant": "United Airlines", "amount": 310, "category": "Travel", "subcategory": "Flight", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202611-05", "messageId": "msg-1105", "date": "2026-11-21", "merchant": "Dental Care Clinic", "amount": 115, "category": "Health", "subcategory": "Medical", "account": "Checking *1042", "source": "email" },
+    { "id": "tx-202611-06", "messageId": "msg-1106", "date": "2026-11-24", "merchant": "Symphony Concert Hall", "amount": 72, "category": "Entertainment", "subcategory": "", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202611-07", "messageId": "msg-1107", "date": "2026-11-27", "merchant": "Corner Bakery & Cafe", "amount": 118, "category": "Food", "subcategory": "", "account": "Travel Card *8814", "source": "email" },
+
+    { "id": "tx-202610-01", "messageId": "msg-1001", "date": "2026-10-05", "merchant": "Whole Foods Groceries", "amount": 240, "category": "Food", "subcategory": "", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202610-02", "messageId": "msg-1002", "date": "2026-10-11", "merchant": "IKEA Desk Lamp", "amount": 124, "category": "Shopping", "subcategory": "", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202610-03", "messageId": "msg-1003", "date": "2026-10-15", "merchant": "FlixBus Intercity", "amount": 42, "category": "Travel", "subcategory": "Bus", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202610-04", "messageId": "msg-1004", "date": "2026-10-20", "merchant": "CVS Pharmacy", "amount": 54, "category": "Health", "subcategory": "Medical", "account": "Checking *1042", "source": "email" },
+    { "id": "tx-202610-05", "messageId": "msg-1005", "date": "2026-10-26", "merchant": "City Museum Pass", "amount": 45, "category": "Entertainment", "subcategory": "", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202610-06", "messageId": "msg-1006", "date": "2026-10-29", "merchant": "Olive Kitchen Dining", "amount": 135, "category": "Food", "subcategory": "", "account": "Travel Card *8814", "source": "email" },
+
+    { "id": "tx-202609-01", "messageId": "msg-0901", "date": "2026-09-04", "merchant": "Greenleaf Market", "amount": 265, "category": "Food", "subcategory": "", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202609-02", "messageId": "msg-0902", "date": "2026-09-12", "merchant": "Marriott City Hotel", "amount": 290, "category": "Travel", "subcategory": "Hotel", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202609-03", "messageId": "msg-0903", "date": "2026-09-18", "merchant": "Uniqlo Apparel", "amount": 110, "category": "Shopping", "subcategory": "", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202609-04", "messageId": "msg-0904", "date": "2026-09-25", "merchant": "Mobile Postpaid Bill", "amount": 55, "category": "Bills", "subcategory": "", "account": "Checking *1042", "source": "email" },
+
+    { "id": "tx-202608-01", "messageId": "msg-0801", "date": "2026-08-06", "merchant": "Trader Market Groceries", "amount": 280, "category": "Food", "subcategory": "", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202608-02", "messageId": "msg-0802", "date": "2026-08-14", "merchant": "Best Buy USB-C Dock", "amount": 165, "category": "Shopping", "subcategory": "", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202608-03", "messageId": "msg-0803", "date": "2026-08-19", "merchant": "Lyft Downtown Cab", "amount": 48, "category": "Travel", "subcategory": "Cab", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202608-04", "messageId": "msg-0804", "date": "2026-08-24", "merchant": "Physio Therapy Clinic", "amount": 95, "category": "Health", "subcategory": "Medical", "account": "Checking *1042", "source": "email" },
+
+    { "id": "tx-202607-01", "messageId": "msg-0701", "date": "2026-07-07", "merchant": "Whole Foods Groceries", "amount": 255, "category": "Food", "subcategory": "", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202607-02", "messageId": "msg-0702", "date": "2026-07-15", "merchant": "Eurostar Train Ticket", "amount": 142, "category": "Travel", "subcategory": "Train", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202607-03", "messageId": "msg-0703", "date": "2026-07-22", "merchant": "Neighborhood Bookstore", "amount": 68, "category": "Shopping", "subcategory": "", "account": "Travel Card *8814", "source": "email" },
+    { "id": "tx-202607-04", "messageId": "msg-0704", "date": "2026-07-28", "merchant": "Indie Film Festival", "amount": 52, "category": "Entertainment", "subcategory": "", "account": "Travel Card *8814", "source": "email" }
+  ]
+}

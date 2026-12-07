@@ -1,0 +1,315 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { appendTransactionsJsonl, classifyExpense, merchantCacheKey, parseBankEmail, parseCsvExpenses } from './classifier.mjs';
+
+export function monthlyEquivalent(amount, billingCycle = 'monthly') {
+  const n = Number(amount) || 0;
+  const c = String(billingCycle || 'monthly').toLowerCase();
+  if (c === 'yearly' || c === 'annual') return Math.round((n / 12) * 100) / 100;
+  if (c === 'quarterly') return Math.round((n / 3) * 100) / 100;
+  return Math.round(n * 100) / 100;
+}
+
+export function recentMonths(anchorYm, count = 6) {
+  const [y0, m0] = anchorYm.split('-').map(Number);
+  const out = [];
+  for (let i = count - 1; i >= 0; i--) {
+    const d = new Date(Date.UTC(y0, m0 - 1 - i, 1));
+    out.push(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`);
+  }
+  return out;
+}
+
+export class FinanceStore {
+  constructor(rootDir, { demo = false } = {}) {
+    this.rootDir = rootDir;
+    this.demo = demo;
+    this.configPath = fs.existsSync(path.join(rootDir, 'config', 'finance.json'))
+      ? path.join(rootDir, 'config', 'finance.json')
+      : path.join(rootDir, 'config', 'finance.example.json');
+    this.sampleLedgerPath = path.join(rootDir, 'data', 'sample-ledger.json');
+    this.sampleEmailsPath = path.join(rootDir, 'data', 'sample-emails.json');
+    this.ledgerPath = path.join(rootDir, 'data', 'ledger.json');
+    this.jsonlPath = path.join(rootDir, 'data', 'transactions.jsonl');
+    this.cachePath = path.join(rootDir, 'data', 'merchant-cache.json');
+
+    this.config = JSON.parse(fs.readFileSync(this.configPath, 'utf8'));
+    this.merchantCache = fs.existsSync(this.cachePath)
+      ? JSON.parse(fs.readFileSync(this.cachePath, 'utf8'))
+      : {};
+    this.state = this._loadLedger();
+    this.lastRefresh = null;
+  }
+
+  _loadLedger() {
+    if (!this.demo && fs.existsSync(this.ledgerPath)) {
+      return JSON.parse(fs.readFileSync(this.ledgerPath, 'utf8'));
+    }
+    const sample = JSON.parse(fs.readFileSync(this.sampleLedgerPath, 'utf8'));
+    return structuredClone(sample);
+  }
+
+  _persist() {
+    if (this.demo) return;
+    fs.mkdirSync(path.dirname(this.ledgerPath), { recursive: true });
+    fs.writeFileSync(this.ledgerPath, JSON.stringify(this.state, null, 2), 'utf8');
+    fs.writeFileSync(this.cachePath, JSON.stringify(this.merchantCache, null, 2), 'utf8');
+  }
+
+  availableMonths() {
+    const set = new Set();
+    for (const tx of this.state.transactions) {
+      if (tx.date && tx.date.length >= 7) set.add(tx.date.slice(0, 7));
+    }
+    if (set.size === 0) set.add(new Date().toISOString().slice(0, 7));
+    return [...set].sort();
+  }
+
+  getMonthView(ym) {
+    const months = this.availableMonths();
+    const selected = ym && /^\d{4}-\d{2}$/.test(ym) ? ym : months[months.length - 1];
+
+    const recurringItems = this.state.recurring.map((item) => {
+      const monthly = monthlyEquivalent(item.amount, item.billingCycle);
+      const paid = Array.isArray(item.paidMonths) && item.paidMonths.includes(selected);
+      return { ...item, monthlyAmount: monthly, paid };
+    });
+
+    const recurringTotal = Math.round(recurringItems.reduce((s, x) => s + x.monthlyAmount, 0));
+    const recurringPaidTotal = Math.round(recurringItems.filter((x) => x.paid).reduce((s, x) => s + x.monthlyAmount, 0));
+
+    const monthTx = this.state.transactions
+      .filter((tx) => String(tx.date || '').startsWith(selected))
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+
+    const nonRecurringTotal = Math.round(monthTx.reduce((s, x) => s + Number(x.amount || 0), 0));
+
+    // Canonical non-recurring grouping with subcategories
+    const catMap = new Map();
+    for (const spec of this.config.nonRecurringCategories || []) {
+      catMap.set(spec.key, { key: spec.key, label: spec.label, total: 0, count: 0, items: [], subcategories: {} });
+    }
+    for (const tx of monthTx) {
+      const catKey = catMap.has(tx.category) ? tx.category : 'Miscellaneous';
+      const bucket = catMap.get(catKey);
+      bucket.total = Math.round((bucket.total + Number(tx.amount || 0)) * 100) / 100;
+      bucket.count += 1;
+      bucket.items.push(tx);
+      if (tx.subcategory) {
+        bucket.subcategories[tx.subcategory] = Math.round(((bucket.subcategories[tx.subcategory] || 0) + Number(tx.amount || 0)) * 100) / 100;
+      }
+    }
+
+    // 6-month month-on-month history (oldest -> newest)
+    const histMonths = recentMonths(selected, 6);
+    const monthlyHistory = histMonths.map((m) => {
+      const nr = Math.round(
+        this.state.transactions
+          .filter((tx) => String(tx.date || '').startsWith(m))
+          .reduce((s, x) => s + Number(x.amount || 0), 0)
+      );
+      return {
+        month: m,
+        recurring: recurringTotal,
+        non_recurring: nr,
+        total: recurringTotal + nr,
+      };
+    });
+
+    // Daily non-recurring breakdown (day 1..N)
+    const [yy, mm] = selected.split('-').map(Number);
+    const daysInMonth = new Date(Date.UTC(yy, mm, 0)).getUTCDate();
+    const dailyTotals = Array.from({ length: daysInMonth }, (_, i) => ({ day: i + 1, amount: 0, count: 0 }));
+    for (const tx of monthTx) {
+      const d = parseInt(String(tx.date).slice(8, 10), 10);
+      if (d >= 1 && d <= daysInMonth) {
+        dailyTotals[d - 1].amount = Math.round((dailyTotals[d - 1].amount + Number(tx.amount || 0)) * 100) / 100;
+        dailyTotals[d - 1].count += 1;
+      }
+    }
+
+    return {
+      month: selected,
+      availableMonths: months,
+      currency: this.state.currency || this.config.currency || 'USD',
+      accounts: this.config.accounts || [],
+      recurringCategories: this.config.recurringCategories || [],
+      nonRecurringSpecs: this.config.nonRecurringCategories || [],
+      totals: {
+        recurring: recurringTotal,
+        recurringPaid: recurringPaidTotal,
+        nonRecurring: nonRecurringTotal,
+        combined: recurringTotal + nonRecurringTotal,
+      },
+      recurring: recurringItems,
+      nonRecurringCategories: [...catMap.values()],
+      transactions: monthTx,
+      monthlyHistory,
+      dailyNonRecurring: dailyTotals,
+      lastRefresh: this.lastRefresh,
+    };
+  }
+
+  ingestEmails(emails) {
+    const existingIds = new Set(this.state.transactions.map((t) => t.messageId).filter(Boolean));
+    const added = [];
+    const matchedRecurring = [];
+    const skipped = [];
+
+    for (const email of emails) {
+      if (email.messageId && existingIds.has(email.messageId)) {
+        skipped.push({ messageId: email.messageId, reason: 'duplicate-message-id' });
+        continue;
+      }
+      const res = parseBankEmail(email, this.config, this.merchantCache, this.state.recurring);
+      if (res.skipped) {
+        skipped.push({ messageId: res.messageId, reason: res.reason });
+        continue;
+      }
+      if (res.type === 'recurring-match') {
+        const target = this.state.recurring.find((r) => r.id === res.recurringId);
+        if (target) {
+          target.paidMonths = Array.isArray(target.paidMonths) ? target.paidMonths : [];
+          if (!target.paidMonths.includes(res.ym)) target.paidMonths.push(res.ym);
+        }
+        matchedRecurring.push(res);
+        continue;
+      }
+      if (res.type === 'transaction') {
+        existingIds.add(res.transaction.messageId);
+        this.state.transactions.push(res.transaction);
+        added.push(res.transaction);
+      }
+    }
+
+    if (!this.demo && added.length > 0) {
+      appendTransactionsJsonl(this.jsonlPath, added);
+    }
+    this.lastRefresh = new Date().toISOString();
+    this._persist();
+    return { added, matchedRecurring, skipped, refreshedAt: this.lastRefresh };
+  }
+
+  refreshFromInbox() {
+    let emails = [];
+    if (fs.existsSync(this.sampleEmailsPath)) {
+      emails = JSON.parse(fs.readFileSync(this.sampleEmailsPath, 'utf8'));
+    }
+    return this.ingestEmails(emails);
+  }
+
+  importCsv(csvText) {
+    const rows = parseCsvExpenses(csvText, this.config, this.merchantCache);
+    const existingIds = new Set(this.state.transactions.map((t) => t.messageId).filter(Boolean));
+    const added = [];
+    for (const tx of rows) {
+      if (existingIds.has(tx.messageId)) continue;
+      existingIds.add(tx.messageId);
+      this.state.transactions.push(tx);
+      added.push(tx);
+    }
+    if (!this.demo && added.length > 0) {
+      appendTransactionsJsonl(this.jsonlPath, added);
+    }
+    this._persist();
+    return { addedCount: added.length, added };
+  }
+
+  addItem(payload) {
+    if (payload.kind === 'recurring') {
+      const item = {
+        id: `rec-${Date.now()}`,
+        name: String(payload.name || '').trim(),
+        category: String(payload.category || this.config.recurringCategories?.[0] || 'Subscriptions'),
+        amount: Number(payload.amount) || 0,
+        billingCycle: ['monthly', 'quarterly', 'yearly'].includes(payload.billingCycle) ? payload.billingCycle : 'monthly',
+        priority: ['essential', 'temporary', 'personal'].includes(payload.priority) ? payload.priority : 'essential',
+        dueDay: Math.min(28, Math.max(1, parseInt(payload.dueDay, 10) || 1)),
+        account: String(payload.account || this.config.accounts?.[0] || 'Default Account'),
+        paidMonths: payload.paid && payload.month ? [payload.month] : [],
+      };
+      if (!item.name || item.amount <= 0) throw new Error('Name and positive amount are required');
+      this.state.recurring.push(item);
+      this._persist();
+      return item;
+    }
+
+    const date = String(payload.date || new Date().toISOString().slice(0, 10)).slice(0, 10);
+    const merchant = String(payload.merchant || payload.name || '').trim();
+    const amount = Number(payload.amount) || 0;
+    if (!merchant || amount <= 0) throw new Error('Merchant and positive amount are required');
+
+    const autoCls = classifyExpense(merchant, this.config, this.merchantCache);
+    const category = payload.category || autoCls.category;
+    const subcategory = payload.subcategory !== undefined ? payload.subcategory : autoCls.subcategory;
+
+    // Learn merchant -> category mapping in local cache
+    const k = merchantCacheKey(merchant);
+    if (k && payload.category) {
+      this.merchantCache[k] = { category, subcategory };
+    }
+
+    const tx = {
+      id: `tx-man-${Date.now()}`,
+      messageId: `manual-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      date,
+      merchant,
+      amount: Math.round(amount * 100) / 100,
+      category,
+      subcategory,
+      account: String(payload.account || this.config.accounts?.[0] || 'Default Account'),
+      source: 'manual',
+    };
+    this.state.transactions.push(tx);
+    this._persist();
+    return tx;
+  }
+
+  deleteItem(id) {
+    const rLen = this.state.recurring.length;
+    this.state.recurring = this.state.recurring.filter((x) => x.id !== id);
+    if (this.state.recurring.length !== rLen) {
+      this._persist();
+      return true;
+    }
+    const tLen = this.state.transactions.length;
+    this.state.transactions = this.state.transactions.filter((x) => x.id !== id);
+    if (this.state.transactions.length !== tLen) {
+      this._persist();
+      return true;
+    }
+    return false;
+  }
+
+  answerQuestion(question, ym) {
+    const view = this.getMonthView(ym);
+    const q = String(question || '').toLowerCase();
+    const cur = view.currency;
+    const fmt = (n) => `${cur} ${Math.round(n).toLocaleString('en-US')}`;
+
+    const topCats = [...view.nonRecurringCategories]
+      .filter((c) => c.total > 0)
+      .sort((a, b) => b.total - a.total);
+
+    if (/travel|flight|cab|hotel|train|bus/.test(q)) {
+      const travel = view.nonRecurringCategories.find((c) => c.key === 'Travel');
+      const subs = Object.entries(travel?.subcategories || {})
+        .map(([k, v]) => `${k} ${fmt(v)}`)
+        .join(', ');
+      return `Travel spend in ${view.month} is ${fmt(travel?.total || 0)} across ${travel?.count || 0} transactions${subs ? ` (${subs})` : ''}.`;
+    }
+    if (/recurring|subscription|fixed|rent|bill/.test(q)) {
+      const unpaid = view.recurring.filter((r) => !r.paid).map((r) => r.name);
+      return `Normalized recurring spend for ${view.month} is ${fmt(view.totals.recurring)}/mo (${fmt(view.totals.recurringPaid)} matched as paid).${unpaid.length ? ` Still expected: ${unpaid.join(', ')}.` : ' All recurring items matched.'}`;
+    }
+    if (/trend|month|compare|history|mom|average/.test(q)) {
+      const avg = Math.round(view.monthlyHistory.reduce((s, h) => s + h.non_recurring, 0) / view.monthlyHistory.length);
+      const prev = view.monthlyHistory[view.monthlyHistory.length - 2];
+      const delta = prev ? view.totals.nonRecurring - prev.non_recurring : 0;
+      const sign = delta >= 0 ? '+' : '-';
+      return `6-month average non-recurring spend is ${fmt(avg)}/mo. In ${view.month}, non-recurring spend is ${fmt(view.totals.nonRecurring)} (${sign}${fmt(Math.abs(delta))} vs ${prev?.month || 'prior month'}).`;
+    }
+    const topLine = topCats.slice(0, 3).map((c) => `${c.label} (${fmt(c.total)})`).join(', ');
+    return `In ${view.month}, total spend is ${fmt(view.totals.combined)}: ${fmt(view.totals.recurring)} recurring + ${fmt(view.totals.nonRecurring)} non-recurring. Top non-recurring categories: ${topLine || 'none yet'}.`;
+  }
+}

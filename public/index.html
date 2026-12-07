@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <title>Personal Finance Tracker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Caudex:wght@400;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-mark"><img src="icon.svg" alt="" width="22" height="22" /></span>
+        <span class="brand-title">Finance Tracker</span>
+      </div>
+      <div class="header-controls">
+        <select id="currency-select" class="select-pill" aria-label="Currency">
+          <option value="USD">USD ($)</option>
+          <option value="EUR">EUR (€)</option>
+          <option value="INR">INR (₹)</option>
+          <option value="GBP">GBP (£)</option>
+        </select>
+        <div class="month-nav" role="group" aria-label="Select month">
+          <button id="prev-month" class="icon-btn" title="Previous month" aria-label="Previous month">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3L5 8l5 5"/></svg>
+          </button>
+          <span id="month-label" class="month-label">Dec 2026</span>
+          <button id="next-month" class="icon-btn" title="Next month" aria-label="Next month">
+            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3l5 5-5 5"/></svg>
+          </button>
+        </div>
+        <button id="stats-btn" class="pill-btn" title="Open visual stats">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 13V8M8 13V3M13 13V6"/></svg>
+          <span>Stats</span>
+        </button>
+        <button id="ingest-btn" class="pill-btn" title="Test email parser or CSV import">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M2.5 4l5.5 4.2L13.5 4"/></svg>
+          <span>Email / CSV</span>
+        </button>
+        <button id="refresh-btn" class="refresh-btn" title="Refresh & sync bank email alerts" aria-label="Refresh ledger">
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7"/><path d="M13.5 2.5v2.8h-2.8"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main-wrap">
+    <section class="summary-strip" id="summary-strip" aria-label="Monthly totals"></section>
+
+    <div class="ledger-grid">
+      <section class="card" id="recurring-card">
+        <div class="card-head">
+          <div>
+            <div class="eyebrow">FIXED &amp; NORMALIZED</div>
+            <h2>Recurring Expenses</h2>
+          </div>
+          <span class="card-total" id="recurring-total">$0</span>
+        </div>
+        <div id="recurring-list" class="group-list"></div>
+      </section>
+
+      <section class="card" id="nonrecurring-card">
+        <div class="card-head">
+          <div>
+            <div class="eyebrow">CANONICAL CATEGORIES &amp; SUBCATEGORIES</div>
+            <h2>Non-Recurring Expenses</h2>
+          </div>
+          <span class="card-total" id="nonrecurring-total">$0</span>
+        </div>
+        <div id="nonrecurring-list" class="group-list"></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Floating + Add Expense button above docked Input Engine composer -->
+  <button id="fab-add" class="fab-add" title="Add expense or recurring bill" aria-label="Add expense">
+    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+  </button>
+
+  <!-- Docked Input Engine Composer -->
+  <section class="composer-dock" aria-label="Input Engine">
+    <div class="composer-inner">
+      <div id="chat-thread" class="chat-thread hidden" aria-live="polite"></div>
+      <form id="chat-form" class="composer-bar">
+        <input id="chat-input" type="text" placeholder="Ask about spend, categories, 6-month trends, or recurring bills..." autocomplete="off" />
+        <button type="submit" class="send-btn" aria-label="Ask Input Engine">Ask</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Stats Modal (Donuts + 6-Month MoM + Daily Spend) -->
+  <dialog id="stats-dialog" class="modal">
+    <div class="modal-head">
+      <div>
+        <div class="eyebrow">VISUAL ANALYTICS</div>
+        <h3 id="stats-title">Monthly Stats &amp; Trends</h3>
+      </div>
+      <button class="icon-btn close-modal" data-close="stats-dialog" aria-label="Close">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+      </button>
+    </div>
+    <div id="stats-body" class="modal-body"></div>
+  </dialog>
+
+  <!-- Email & CSV Ingestion Modal -->
+  <dialog id="ingest-dialog" class="modal">
+    <div class="modal-head">
+      <div>
+        <div class="eyebrow">DETERMINISTIC PIPELINE (0 LLM CALLS)</div>
+        <h3>Email Alert Parser &amp; CSV Import</h3>
+      </div>
+      <button class="icon-btn close-modal" data-close="ingest-dialog" aria-label="Close">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <label class="field-label" for="email-subject">Sample Bank Alert Subject</label>
+      <input id="email-subject" class="field-input" value="Card transaction alert: $42.00 at Metro Cab Ride" />
+      <label class="field-label" for="email-snippet">Alert Body / Snippet</label>
+      <textarea id="email-snippet" class="field-input" rows="2">Your Travel Card ending in 8814 was charged USD 42.00 at Metro Cab Ride on 2026-12-07.</textarea>
+      <div class="modal-actions">
+        <button id="run-email-parse" class="btn-primary" type="button">Parse &amp; Append to Ledger</button>
+      </div>
+      <div id="parse-result" class="parse-result hidden"></div>
+      <hr class="divider" />
+      <label class="field-label" for="csv-input">Bulk CSV Import (date,merchant,amount,account)</label>
+      <textarea id="csv-input" class="field-input" rows="3">date,merchant,amount,account
+2026-12-07,Corner Bakery Cafe,16.50,Travel Card *8814
+2026-12-07,City Pharmacy Clinic,28.00,Checking *1042</textarea>
+      <div class="modal-actions">
+        <button id="run-csv-import" class="btn-secondary" type="button">Import CSV Rows</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Add Expense Modal -->
+  <dialog id="add-dialog" class="modal">
+    <div class="modal-head">
+      <div>
+        <div class="eyebrow">MANUAL ENTRY</div>
+        <h3>Add Expense</h3>
+      </div>
+      <button class="icon-btn close-modal" data-close="add-dialog" aria-label="Close">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+      </button>
+    </div>
+    <form id="add-form" class="modal-body">
+      <div class="form-row">
+        <label class="field-label">Type
+          <select id="add-kind" class="field-input">
+            <option value="non-recurring">Non-Recurring Expense</option>
+            <option value="recurring">Recurring Bill / Subscription</option>
+          </select>
+        </label>
+        <label class="field-label">Amount
+          <input id="add-amount" class="field-input" type="number" step="0.01" min="0.01" required placeholder="45" />
+        </label>
+      </div>
+      <label class="field-label">Merchant or Bill Name
+        <input id="add-name" class="field-input" type="text" required placeholder="e.g. Harbor Coffee Roasters or Fiber Broadband" />
+      </label>
+      <div class="form-row" id="add-nr-fields">
+        <label class="field-label">Date
+          <input id="add-date" class="field-input" type="date" value="2026-12-07" />
+        </label>
+        <label class="field-label">Category (auto if blank)
+          <select id="add-category" class="field-input">
+            <option value="">Auto-classify</option>
+            <option value="Food">Food</option>
+            <option value="Shopping">Shopping</option>
+            <option value="Travel">Travel</option>
+            <option value="Health">Health</option>
+            <option value="Entertainment">Entertainment</option>
+            <option value="Bills">Bills</option>
+            <option value="Miscellaneous">Miscellaneous</option>
+          </select>
+        </label>
+      </div>
+      <div class="form-row hidden" id="add-rec-fields">
+        <label class="field-label">Billing Cycle
+          <select id="add-cycle" class="field-input">
+            <option value="monthly">Monthly</option>
+            <option value="quarterly">Quarterly</option>
+            <option value="yearly">Yearly</option>
+          </select>
+        </label>
+        <label class="field-label">Priority
+          <select id="add-priority" class="field-input">
+            <option value="essential">Essential</option>
+            <option value="temporary">Temporary</option>
+            <option value="personal">Personal</option>
+          </select>
+        </label>
+      </div>
+      <div class="modal-actions">
+        <button type="submit" class="btn-primary">Save to Ledger</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast hidden" role="status"></div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

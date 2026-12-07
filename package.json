@@ -1,0 +1,26 @@
+{
+  "name": "finance-tracker",
+  "version": "1.0.0",
+  "description": "Standalone personal finance tracker with deterministic email-to-ledger ingestion, canonical categorization, month-on-month visual stats, and a pluggable AI input engine.",
+  "type": "module",
+  "license": "MIT",
+  "scripts": {
+    "start": "node server.mjs",
+    "demo": "FINANCE_DEMO=1 node server.mjs",
+    "setup": "node setup.mjs",
+    "ingest": "node src/ingest-cli.mjs",
+    "test": "node --test test.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "keywords": [
+    "personal-finance",
+    "expense-tracker",
+    "email-parser",
+    "budgeting",
+    "zero-dependency",
+    "local-first",
+    "pwa"
+  ]
+}

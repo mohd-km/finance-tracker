@@ -1,0 +1,8 @@
+node_modules/
+.env
+config/finance.json
+data/transactions.jsonl
+data/ledger.json
+data/merchant-cache.json
+*.log
+.DS_Store

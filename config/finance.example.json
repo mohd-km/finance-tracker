@@ -1,0 +1,85 @@
+{
+  "currency": "USD",
+  "locale": "en-US",
+  "timezone": "UTC",
+  "accounts": [
+    "Checking *1042",
+    "Travel Card *8814",
+    "Cash"
+  ],
+  "recurringCategories": [
+    "Housing",
+    "Utilities",
+    "Software",
+    "Subscriptions",
+    "Insurance"
+  ],
+  "priorities": [
+    { "key": "essential", "label": "Essential", "rank": 0 },
+    { "key": "temporary", "label": "Temporary", "rank": 1 },
+    { "key": "personal", "label": "Personal", "rank": 2 }
+  ],
+  "nonRecurringCategories": [
+    {
+      "key": "Food",
+      "label": "Food",
+      "keywords": ["cafe", "coffee", "bakery", "grocery", "groceries", "market", "restaurant", "dining", "lunch", "dinner", "pizza", "bistro", "deliveroo", "doordash", "ubereats", "swiggy", "zomato", "starbucks", "trader joe", "whole foods"],
+      "subcategories": []
+    },
+    {
+      "key": "Shopping",
+      "label": "Shopping",
+      "keywords": ["amazon", "target", "ikea", "bookstore", "apparel", "uniqlo", "electronics", "hardware", "store", "mart", "shop", "nike", "best buy"],
+      "subcategories": []
+    },
+    {
+      "key": "Travel",
+      "label": "Travel",
+      "keywords": ["uber", "lyft", "taxi", "cab", "airline", "airways", "flight", "delta", "united", "indigo", "lufthansa", "amtrak", "rail", "train", "metro", "transit", "bus", "greyhound", "flixbus", "hotel", "marriott", "hilton", "airbnb", "stay", "lodge"],
+      "subcategories": [
+        { "key": "Flight", "keywords": ["airline", "airways", "flight", "delta", "united", "indigo", "lufthansa", "boarding"] },
+        { "key": "Hotel", "keywords": ["hotel", "marriott", "hilton", "airbnb", "stay", "lodge", "inn", "resort"] },
+        { "key": "Train", "keywords": ["amtrak", "rail", "train", "eurostar", "irctc", "metro"] },
+        { "key": "Bus", "keywords": ["bus", "greyhound", "flixbus", "coach", "redbus"] },
+        { "key": "Cab", "keywords": ["uber", "lyft", "taxi", "cab", "ola", "rapido", "ride"] }
+      ]
+    },
+    {
+      "key": "Health",
+      "label": "Health",
+      "keywords": ["pharmacy", "clinic", "doctor", "dental", "hospital", "lab", "diagnostic", "medicine", "cvs", "walgreens", "gym", "physio", "soap", "shampoo", "toothpaste", "skincare", "grooming", "barber", "salon", "hygiene"],
+      "subcategories": [
+        { "key": "Medical", "keywords": ["pharmacy", "clinic", "doctor", "dental", "hospital", "lab", "diagnostic", "medicine", "cvs", "walgreens", "physio"] },
+        { "key": "Hygiene", "keywords": ["soap", "shampoo", "toothpaste", "skincare", "grooming", "barber", "salon", "hygiene", "personal care"] }
+      ]
+    },
+    {
+      "key": "Entertainment",
+      "label": "Entertainment",
+      "keywords": ["cinema", "movie", "theater", "concert", "tickets", "museum", "bowling", "game", "steam", "spotify", "eventbrite"],
+      "subcategories": []
+    },
+    {
+      "key": "Bills",
+      "label": "Bills",
+      "keywords": ["electricity", "water", "gas", "internet", "broadband", "mobile", "phone", "recharge", "utility", "postpaid"],
+      "subcategories": []
+    },
+    {
+      "key": "Miscellaneous",
+      "label": "Miscellaneous",
+      "keywords": [],
+      "subcategories": []
+    }
+  ],
+  "emailParsers": [
+    {
+      "name": "generic-card-debit",
+      "amountRegex": "(?:USD|EUR|GBP|INR|\\$|€|£|₹)\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)",
+      "merchantRegex": "(?:at|to|for|merchant[:\\s]+)\\s+([A-Za-z0-9 &'.\\-/]{2,42}?)(?:\\s+on|\\s+using|\\.|\\s*\\(|$)",
+      "accountRegex": "(?:card|acct|account)\\s*(?:ending\\s*(?:in\\s*)?)?(\\*?[0-9]{4})",
+      "debitKeywords": ["debited", "charged", "spent", "purchase", "payment", "paid", "transaction", "receipt", "renewal", "billed"],
+      "ignoreKeywords": ["otp", "one-time password", "verification code", "declined", "failed", "promo", "statement ready"]
+    }
+  ]
+}
