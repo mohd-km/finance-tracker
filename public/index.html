@@ -19,9 +19,9 @@
       </div>
       <div class="header-controls">
         <select id="currency-select" class="select-pill" aria-label="Currency">
+          <option value="INR" selected>INR (₹)</option>
           <option value="USD">USD ($)</option>
           <option value="EUR">EUR (€)</option>
-          <option value="INR">INR (₹)</option>
           <option value="GBP">GBP (£)</option>
         </select>
         <div class="month-nav" role="group" aria-label="Select month">
@@ -58,7 +58,7 @@
             <div class="eyebrow">FIXED &amp; NORMALIZED</div>
             <h2>Recurring Expenses</h2>
           </div>
-          <span class="card-total" id="recurring-total">$0</span>
+          <span class="card-total" id="recurring-total">₹0</span>
         </div>
         <div id="recurring-list" class="group-list"></div>
       </section>
@@ -69,7 +69,7 @@
             <div class="eyebrow">CANONICAL CATEGORIES &amp; SUBCATEGORIES</div>
             <h2>Non-Recurring Expenses</h2>
           </div>
-          <span class="card-total" id="nonrecurring-total">$0</span>
+          <span class="card-total" id="nonrecurring-total">₹0</span>
         </div>
         <div id="nonrecurring-list" class="group-list"></div>
       </section>
@@ -86,7 +86,7 @@
     <div class="composer-inner">
       <div id="chat-thread" class="chat-thread hidden" aria-live="polite"></div>
       <form id="chat-form" class="composer-bar">
-        <input id="chat-input" type="text" placeholder="Ask about spend, categories, 6-month trends, or recurring bills..." autocomplete="off" />
+        <input id="chat-input" type="text" placeholder="Ask about travel spend, 6-month trends, recurring bills, or type 'add ₹450 coffee'..." autocomplete="off" />
         <button type="submit" class="send-btn" aria-label="Ask Input Engine">Ask</button>
       </form>
     </div>
@@ -119,9 +119,9 @@
     </div>
     <div class="modal-body">
       <label class="field-label" for="email-subject">Sample Bank Alert Subject</label>
-      <input id="email-subject" class="field-input" value="Card transaction alert: $42.00 at Metro Cab Ride" />
+      <input id="email-subject" class="field-input" value="UPI debit alert: INR 680 at Metro Cab Ride" />
       <label class="field-label" for="email-snippet">Alert Body / Snippet</label>
-      <textarea id="email-snippet" class="field-input" rows="2">Your Travel Card ending in 8814 was charged USD 42.00 at Metro Cab Ride on 2026-12-07.</textarea>
+      <textarea id="email-snippet" class="field-input" rows="2">Your Credit Card ending in 7821 was charged INR 680.00 at Metro Cab Ride on 2026-12-07.</textarea>
       <div class="modal-actions">
         <button id="run-email-parse" class="btn-primary" type="button">Parse &amp; Append to Ledger</button>
       </div>
@@ -129,55 +129,55 @@
       <hr class="divider" />
       <label class="field-label" for="csv-input">Bulk CSV Import (date,merchant,amount,account)</label>
       <textarea id="csv-input" class="field-input" rows="3">date,merchant,amount,account
-2026-12-07,Corner Bakery Cafe,16.50,Travel Card *8814
-2026-12-07,City Pharmacy Clinic,28.00,Checking *1042</textarea>
+2026-12-07,Corner Bakery Cafe,450,Credit Card *7821
+2026-12-07,Apollo Pharmacy Clinic,920,Savings Bank *4012</textarea>
       <div class="modal-actions">
         <button id="run-csv-import" class="btn-secondary" type="button">Import CSV Rows</button>
       </div>
     </div>
   </dialog>
 
-  <!-- Add Expense Modal -->
+  <!-- Add / Edit Expense Modal (Preset Dropdowns) -->
   <dialog id="add-dialog" class="modal">
     <div class="modal-head">
       <div>
-        <div class="eyebrow">MANUAL ENTRY</div>
-        <h3>Add Expense</h3>
+        <div class="eyebrow">LEDGER ENTRY</div>
+        <h3 id="add-dialog-title">Add Expense</h3>
       </div>
       <button class="icon-btn close-modal" data-close="add-dialog" aria-label="Close">
         <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
       </button>
     </div>
     <form id="add-form" class="modal-body">
+      <input id="add-edit-id" type="hidden" value="" />
       <div class="form-row">
         <label class="field-label">Type
           <select id="add-kind" class="field-input">
-            <option value="non-recurring">Non-Recurring Expense</option>
-            <option value="recurring">Recurring Bill / Subscription</option>
+            <option value="non-recurring">Non-Recurring</option>
+            <option value="recurring">Recurring</option>
           </select>
         </label>
-        <label class="field-label">Amount
-          <input id="add-amount" class="field-input" type="number" step="0.01" min="0.01" required placeholder="45" />
+        <label class="field-label">Amount (<span id="add-currency-sym">₹</span>)
+          <input id="add-amount" class="field-input" type="number" step="1" min="1" required placeholder="450" />
         </label>
       </div>
-      <label class="field-label">Merchant or Bill Name
+      <div class="form-row">
+        <label class="field-label">Category
+          <select id="add-category" class="field-input"></select>
+        </label>
+        <label class="field-label"><span id="add-sub-label">Subcategory</span>
+          <select id="add-subcategory" class="field-input"></select>
+        </label>
+      </div>
+      <label class="field-label" id="add-name-wrap">Merchant / Item Name
         <input id="add-name" class="field-input" type="text" required placeholder="e.g. Harbor Coffee Roasters or Fiber Broadband" />
       </label>
       <div class="form-row" id="add-nr-fields">
         <label class="field-label">Date
           <input id="add-date" class="field-input" type="date" value="2026-12-07" />
         </label>
-        <label class="field-label">Category (auto if blank)
-          <select id="add-category" class="field-input">
-            <option value="">Auto-classify</option>
-            <option value="Food">Food</option>
-            <option value="Shopping">Shopping</option>
-            <option value="Travel">Travel</option>
-            <option value="Health">Health</option>
-            <option value="Entertainment">Entertainment</option>
-            <option value="Bills">Bills</option>
-            <option value="Miscellaneous">Miscellaneous</option>
-          </select>
+        <label class="field-label">Account
+          <select id="add-account" class="field-input"></select>
         </label>
       </div>
       <div class="form-row hidden" id="add-rec-fields">
@@ -197,7 +197,7 @@
         </label>
       </div>
       <div class="modal-actions">
-        <button type="submit" class="btn-primary">Save to Ledger</button>
+        <button type="submit" class="btn-primary" id="add-submit-btn">Save to Ledger</button>
       </div>
     </form>
   </dialog>

@@ -1,4 +1,5 @@
-const SYMBOLS = { USD: '$', EUR: '€', INR: '₹', GBP: '£' };
+const SYMBOLS = { INR: '₹', USD: '$', EUR: '€', GBP: '£' };
+const LOCALES = { INR: 'en-IN', USD: 'en-US', EUR: 'en-US', GBP: 'en-GB' };
 const COLORS = {
   Housing: '#1e3a5f',
   Utilities: '#0f766e',
@@ -10,13 +11,12 @@ const COLORS = {
   Travel: '#0369a1',
   Health: '#15803d',
   Entertainment: '#b45309',
-  Bills: '#475569',
   Miscellaneous: '#78716c',
 };
 
 let currentView = null;
 let currentMonth = '';
-let displayCurrency = 'USD';
+let displayCurrency = 'INR';
 
 const $ = (id) => document.getElementById(id);
 
@@ -29,15 +29,16 @@ function esc(s) {
 }
 
 function fmtMoney(n) {
-  const sym = SYMBOLS[displayCurrency] || '$';
+  const sym = SYMBOLS[displayCurrency] || '₹';
+  const loc = LOCALES[displayCurrency] || 'en-IN';
   const val = Math.round(Number(n) || 0);
-  return `${sym}${val.toLocaleString('en-US')}`;
+  return `${sym}${val.toLocaleString(loc)}`;
 }
 
 function fmtMonth(ym) {
   if (!ym || !ym.includes('-')) return ym || '';
   const [y, m] = ym.split('-').map(Number);
-  return new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' });
+  return new Date(Date.UTC(y, m - 1, 1)).toLocaleString('en-IN', { month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
 function showToast(msg) {
@@ -115,6 +116,7 @@ function renderRecurring(view) {
         </div>
         <div class="tx-right">
           <span>${fmtMoney(it.monthlyAmount)}/mo</span>
+          <button class="del-btn" data-edit-rec="${esc(it.id)}" title="Edit">✎</button>
           <button class="del-btn" data-del="${esc(it.id)}" title="Delete">×</button>
         </div>
       </div>
@@ -154,6 +156,7 @@ function renderNonRecurring(view) {
         </div>
         <div class="tx-right">
           <span>${fmtMoney(tx.amount)}</span>
+          <button class="del-btn" data-edit-tx="${esc(tx.id)}" title="Edit">✎</button>
           <button class="del-btn" data-del="${esc(tx.id)}" title="Delete">×</button>
         </div>
       </div>
@@ -186,7 +189,7 @@ function renderDonutSvg(segments, total) {
     <svg width="112" height="112" viewBox="0 0 112 112" aria-hidden="true">
       <circle cx="56" cy="56" r="${r}" fill="none" stroke="#f0f0ee" stroke-width="14" />
       ${arcs}
-      <text x="56" y="60" text-anchor="middle" font-size="13" font-weight="700" fill="#111">${esc(fmtMoney(total))}</text>
+      <text x="56" y="60" text-anchor="middle" font-size="11" font-weight="700" fill="#111">${esc(fmtMoney(total))}</text>
     </svg>
   `;
 }
@@ -290,6 +293,78 @@ function openStatsModal() {
   $('stats-dialog').showModal();
 }
 
+function populateAddAccounts() {
+  const accs = currentView?.accounts || ['Savings Bank *4012', 'Credit Card *7821', 'UPI / Cash'];
+  $('add-account').innerHTML = accs.map((a) => `<option value="${esc(a)}">${esc(a)}</option>`).join('');
+}
+
+function populateAddSubcategories() {
+  const isRec = $('add-kind').value === 'recurring';
+  const cat = $('add-category').value;
+  $('add-sub-label').textContent = isRec ? 'Preset Item' : 'Subcategory';
+  if (isRec) {
+    const items = (currentView?.recurring || []).filter((r) => r.category === cat).map((r) => r.name);
+    const opts = ['<option value="__custom__">Custom item...</option>', ...items.map((n) => `<option value="${esc(n)}">${esc(n)}</option>`)];
+    $('add-subcategory').innerHTML = opts.join('');
+    $('add-name-wrap').classList.remove('hidden');
+  } else {
+    const spec = (currentView?.nonRecurringSpecs || []).find((s) => s.key === cat);
+    const subs = (spec?.subcategories || []).map((s) => s.key);
+    if (subs.length) {
+      $('add-subcategory').innerHTML = subs.map((s) => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+    } else {
+      $('add-subcategory').innerHTML = '<option value="">General</option>';
+    }
+    $('add-name-wrap').classList.remove('hidden');
+  }
+}
+
+function populateAddCategories() {
+  const isRec = $('add-kind').value === 'recurring';
+  $('add-rec-fields').classList.toggle('hidden', !isRec);
+  $('add-nr-fields').classList.toggle('hidden', isRec);
+  $('add-currency-sym').textContent = SYMBOLS[displayCurrency] || '₹';
+  if (isRec) {
+    const cats = currentView?.recurringCategories || ['Housing', 'Utilities', 'Software', 'Subscriptions', 'Insurance'];
+    $('add-category').innerHTML = cats.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  } else {
+    const specs = currentView?.nonRecurringSpecs || [];
+    $('add-category').innerHTML = specs.map((s) => `<option value="${esc(s.key)}">${esc(s.label)}</option>`).join('');
+  }
+  populateAddSubcategories();
+}
+
+function openAddModal(editItem = null, kind = 'non-recurring') {
+  populateAddAccounts();
+  $('add-edit-id').value = editItem ? editItem.id : '';
+  $('add-dialog-title').textContent = editItem ? 'Edit Expense' : 'Add Expense';
+  $('add-submit-btn').textContent = editItem ? 'Update Entry' : 'Save to Ledger';
+  $('add-kind').value = kind;
+  $('add-kind').disabled = Boolean(editItem);
+  populateAddCategories();
+
+  if (editItem) {
+    $('add-amount').value = String(editItem.amount);
+    $('add-category').value = editItem.category || $('add-category').value;
+    populateAddSubcategories();
+    if (kind === 'recurring') {
+      $('add-name').value = editItem.name || '';
+      $('add-cycle').value = editItem.billingCycle || 'monthly';
+      $('add-priority').value = editItem.priority || 'essential';
+    } else {
+      $('add-name').value = editItem.merchant || '';
+      $('add-date').value = editItem.date || `${currentMonth}-07`;
+      if (editItem.subcategory) $('add-subcategory').value = editItem.subcategory;
+      if (editItem.account) $('add-account').value = editItem.account;
+    }
+  } else {
+    $('add-name').value = '';
+    $('add-amount').value = '';
+    $('add-date').value = `${currentMonth || '2026-12'}-07`;
+  }
+  $('add-dialog').showModal();
+}
+
 function renderAll(view) {
   currentView = view;
   currentMonth = view.month;
@@ -306,11 +381,29 @@ function renderAll(view) {
       showToast('Item removed from ledger');
     });
   });
+
+  document.querySelectorAll('[data-edit-rec]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const item = view.recurring.find((x) => x.id === btn.getAttribute('data-edit-rec'));
+      if (item) openAddModal(item, 'recurring');
+    });
+  });
+
+  document.querySelectorAll('[data-edit-tx]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const item = view.transactions.find((x) => x.id === btn.getAttribute('data-edit-tx'));
+      if (item) openAddModal(item, 'non-recurring');
+    });
+  });
 }
 
 async function loadMonth(ym = '') {
   const q = ym ? `?month=${encodeURIComponent(ym)}` : '';
   const view = await api(`/api/finance${q}`);
+  if (!currentView && view.currency && SYMBOLS[view.currency]) {
+    displayCurrency = view.currency;
+    $('currency-select').value = displayCurrency;
+  }
   renderAll(view);
 }
 
@@ -329,20 +422,23 @@ $('currency-select').addEventListener('change', (e) => {
 });
 $('stats-btn').addEventListener('click', openStatsModal);
 $('ingest-btn').addEventListener('click', () => $('ingest-dialog').showModal());
-$('fab-add').addEventListener('click', () => $('add-dialog').showModal());
+$('fab-add').addEventListener('click', () => openAddModal(null, 'non-recurring'));
 
 document.querySelectorAll('[data-close]').forEach((btn) => {
   btn.addEventListener('click', () => $(btn.getAttribute('data-close')).close());
 });
 
-$('add-kind').addEventListener('change', (e) => {
-  const isRec = e.target.value === 'recurring';
-  $('add-rec-fields').classList.toggle('hidden', !isRec);
-  $('add-nr-fields').classList.toggle('hidden', isRec);
+$('add-kind').addEventListener('change', populateAddCategories);
+$('add-category').addEventListener('change', populateAddSubcategories);
+$('add-subcategory').addEventListener('change', () => {
+  if ($('add-kind').value === 'recurring' && $('add-subcategory').value !== '__custom__') {
+    $('add-name').value = $('add-subcategory').value;
+  }
 });
 
 $('add-form').addEventListener('submit', async (e) => {
   e.preventDefault();
+  const editId = $('add-edit-id').value;
   const kind = $('add-kind').value;
   const payload = {
     kind,
@@ -351,16 +447,18 @@ $('add-form').addEventListener('submit', async (e) => {
     amount: Number($('add-amount').value),
     date: $('add-date').value,
     category: $('add-category').value,
+    subcategory: kind === 'non-recurring' ? $('add-subcategory').value : '',
+    account: $('add-account').value,
     billingCycle: $('add-cycle').value,
     priority: $('add-priority').value,
     month: currentMonth,
   };
-  const res = await api('/api/finance/items', { method: 'POST', body: JSON.stringify(payload) });
+  const res = editId
+    ? await api(`/api/finance/items/${encodeURIComponent(editId)}`, { method: 'PATCH', body: JSON.stringify(payload) })
+    : await api('/api/finance/items', { method: 'POST', body: JSON.stringify(payload) });
   renderAll(res.view);
   $('add-dialog').close();
-  $('add-name').value = '';
-  $('add-amount').value = '';
-  showToast(`Saved ${payload.name}`);
+  showToast(editId ? `Updated ${payload.name}` : `Saved ${payload.name}`);
 });
 
 $('refresh-btn').addEventListener('click', async () => {
@@ -428,6 +526,7 @@ $('chat-form').addEventListener('submit', async (e) => {
   });
   thread.innerHTML += `<div class="chat-msg chat-bot">${esc(res.reply)}</div>`;
   thread.scrollTop = thread.scrollHeight;
+  if (res.view) renderAll(res.view);
 });
 
 loadMonth();

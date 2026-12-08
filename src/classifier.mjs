@@ -76,9 +76,9 @@ export function parseBankEmail(email, config, merchantCache = {}, recurringItems
   const lower = combined.toLowerCase();
 
   const parser = (config.emailParsers && config.emailParsers[0]) || {
-    amountRegex: '(?:USD|EUR|GBP|INR|\\$|€|£|₹)\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)',
+    amountRegex: '(?:INR|Rs\\.?|₹|USD|EUR|GBP|\\$|€|£)\\s*([0-9][0-9,]*(?:\\.[0-9]{1,2})?)',
     merchantRegex: '(?:at|to|for|merchant[:\\s]+)\\s+([A-Za-z0-9 &\'.\\-/]{2,42}?)(?:\\s+on|\\s+using|\\.|\\s*\\(|$)',
-    accountRegex: '(?:card|acct|account)\\s*(?:ending\\s*(?:in\\s*)?)?(\\*?[0-9]{4})',
+    accountRegex: '(?:card|acct|account|a/c)\\s*(?:ending\\s*(?:in\\s*)?)?(\\*?[0-9]{4})',
     debitKeywords: ['debited', 'charged', 'spent', 'purchase', 'payment', 'paid', 'transaction', 'receipt', 'renewal', 'billed'],
     ignoreKeywords: ['otp', 'one-time password', 'verification code', 'declined', 'failed', 'promo'],
   };
