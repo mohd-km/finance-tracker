@@ -23,6 +23,11 @@
           <option value="USD">USD ($)</option>
           <option value="EUR">EUR (€)</option>
           <option value="GBP">GBP (£)</option>
+          <option value="SGD">SGD (S$)</option>
+          <option value="AED">AED</option>
+          <option value="AUD">AUD (A$)</option>
+          <option value="CAD">CAD (C$)</option>
+          <option value="JPY">JPY (¥)</option>
         </select>
         <div class="month-nav" role="group" aria-label="Select month">
           <button id="prev-month" class="icon-btn" title="Previous month" aria-label="Previous month">
@@ -37,11 +42,7 @@
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 13V8M8 13V3M13 13V6"/></svg>
           <span>Stats</span>
         </button>
-        <button id="ingest-btn" class="pill-btn" title="Test email parser or CSV import">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M2.5 4l5.5 4.2L13.5 4"/></svg>
-          <span>Email / CSV</span>
-        </button>
-        <button id="refresh-btn" class="refresh-btn" title="Refresh & sync bank email alerts" aria-label="Refresh ledger">
+        <button id="refresh-btn" class="refresh-btn" title="Refresh ledger" aria-label="Refresh ledger">
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7"/><path d="M13.5 2.5v2.8h-2.8"/></svg>
         </button>
       </div>
@@ -104,37 +105,6 @@
       </button>
     </div>
     <div id="stats-body" class="modal-body"></div>
-  </dialog>
-
-  <!-- Email & CSV Ingestion Modal -->
-  <dialog id="ingest-dialog" class="modal">
-    <div class="modal-head">
-      <div>
-        <div class="eyebrow">DETERMINISTIC PIPELINE (0 LLM CALLS)</div>
-        <h3>Email Alert Parser &amp; CSV Import</h3>
-      </div>
-      <button class="icon-btn close-modal" data-close="ingest-dialog" aria-label="Close">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
-      </button>
-    </div>
-    <div class="modal-body">
-      <label class="field-label" for="email-subject">Sample Bank Alert Subject</label>
-      <input id="email-subject" class="field-input" value="UPI debit alert: INR 680 at Metro Cab Ride" />
-      <label class="field-label" for="email-snippet">Alert Body / Snippet</label>
-      <textarea id="email-snippet" class="field-input" rows="2">Your Credit Card ending in 7821 was charged INR 680.00 at Metro Cab Ride on 2026-12-07.</textarea>
-      <div class="modal-actions">
-        <button id="run-email-parse" class="btn-primary" type="button">Parse &amp; Append to Ledger</button>
-      </div>
-      <div id="parse-result" class="parse-result hidden"></div>
-      <hr class="divider" />
-      <label class="field-label" for="csv-input">Bulk CSV Import (date,merchant,amount,account)</label>
-      <textarea id="csv-input" class="field-input" rows="3">date,merchant,amount,account
-2026-12-07,Corner Bakery Cafe,450,Credit Card *7821
-2026-12-07,Apollo Pharmacy Clinic,920,Savings Bank *4012</textarea>
-      <div class="modal-actions">
-        <button id="run-csv-import" class="btn-secondary" type="button">Import CSV Rows</button>
-      </div>
-    </div>
   </dialog>
 
   <!-- Add / Edit Expense Modal (Preset Dropdowns) -->

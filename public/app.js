@@ -1,5 +1,6 @@
-const SYMBOLS = { INR: '₹', USD: '$', EUR: '€', GBP: '£' };
-const LOCALES = { INR: 'en-IN', USD: 'en-US', EUR: 'en-US', GBP: 'en-GB' };
+const SYMBOLS = { INR: '₹', USD: '$', EUR: '€', GBP: '£', SGD: 'S$', AED: 'AED ', AUD: 'A$', CAD: 'C$', JPY: '¥' };
+const LOCALES = { INR: 'en-IN', USD: 'en-US', EUR: 'en-US', GBP: 'en-GB', SGD: 'en-SG', AED: 'en-AE', AUD: 'en-AU', CAD: 'en-CA', JPY: 'ja-JP' };
+const CURRENCY_STORAGE_KEY = 'mkm_finance_currency';
 const COLORS = {
   Housing: '#1e3a5f',
   Utilities: '#0f766e',
@@ -17,6 +18,34 @@ const COLORS = {
 let currentView = null;
 let currentMonth = '';
 let displayCurrency = 'INR';
+
+function loadSavedCurrency() {
+  try {
+    const saved = localStorage.getItem(CURRENCY_STORAGE_KEY);
+    if (saved && SYMBOLS[saved]) return saved;
+  } catch {
+    // storage unavailable
+  }
+  return '';
+}
+
+function saveCurrency(code) {
+  try {
+    localStorage.setItem(CURRENCY_STORAGE_KEY, code);
+  } catch {
+    // ignore
+  }
+}
+
+function syncCurrencyChrome() {
+  const sym = SYMBOLS[displayCurrency] || '₹';
+  const input = $('chat-input');
+  if (input) {
+    input.placeholder = `Ask about travel spend, 6-month trends, recurring bills, or type 'add ${sym}450 coffee'...`;
+  }
+  const addSym = $('add-currency-sym');
+  if (addSym) addSym.textContent = sym.trim();
+}
 
 const $ = (id) => document.getElementById(id);
 
@@ -151,7 +180,6 @@ function renderNonRecurring(view) {
             <span>${esc(tx.date)}</span>
             ${tx.subcategory ? `<span class="badge badge-cycle">${esc(tx.subcategory)}</span>` : ''}
             <span>${esc(tx.account)}</span>
-            <span>${esc(tx.source)}</span>
           </div>
         </div>
         <div class="tx-right">
@@ -248,20 +276,30 @@ function renderDailySvg(daily) {
   `;
 }
 
-function openStatsModal() {
-  if (!currentView) return;
-  $('stats-title').textContent = `${fmtMonth(currentView.month)} Visual Stats`;
+function renderStatsContent(view) {
+  $('stats-title').textContent = `${fmtMonth(view.month)} Visual Stats`;
 
   const recMap = new Map();
-  for (const r of currentView.recurring) {
+  for (const r of view.recurring) {
     recMap.set(r.category, (recMap.get(r.category) || 0) + r.monthlyAmount);
   }
   const recSegs = [...recMap.entries()].map(([k, v]) => ({ label: k, value: Math.round(v), color: COLORS[k] || '#334155' }));
-  const nrSegs = currentView.nonRecurringCategories.filter((c) => c.total > 0).map((c) => ({
+  const nrSegs = view.nonRecurringCategories.filter((c) => c.total > 0).map((c) => ({
     label: c.label,
     value: Math.round(c.total),
     color: COLORS[c.key] || '#334155',
   }));
+
+  const st = view.stats || {};
+  const recShare = st.recurringSharePct ?? (view.totals.combined > 0 ? Math.round((view.totals.recurring / view.totals.combined) * 100) : 0);
+  const nrShare = st.nonRecurringSharePct ?? Math.max(0, 100 - recShare);
+  const dailyAvg = st.dailyAverage ?? 0;
+  const activeDays = st.activeSpendDays ?? 0;
+  const peak = st.peakDay;
+  const topCat = st.topCategory;
+  const sixAvg = st.sixMonthAvgNonRecurring ?? 0;
+  const momDelta = st.momDelta ?? 0;
+  const cls = st.classification || { deterministic: 0, fallback: 0, manual: 0, deterministicPct: 100 };
 
   const legend = (segs) => segs.map((s) => `
     <div class="legend-row">
@@ -271,25 +309,56 @@ function openStatsModal() {
   `).join('');
 
   $('stats-body').innerHTML = `
+    <div class="stats-kpi-grid">
+      <div class="stats-kpi">
+        <div class="stat-label">Recurring / Variable</div>
+        <div class="stats-kpi-val">${recShare}% / ${nrShare}%</div>
+        <div class="stat-sub">Monthly spend split</div>
+      </div>
+      <div class="stats-kpi">
+        <div class="stat-label">Daily Average</div>
+        <div class="stats-kpi-val">${fmtMoney(dailyAvg)}</div>
+        <div class="stat-sub">Across ${activeDays} active ${activeDays === 1 ? 'day' : 'days'}</div>
+      </div>
+      <div class="stats-kpi">
+        <div class="stat-label">Peak Spend Day</div>
+        <div class="stats-kpi-val">${peak ? fmtMoney(peak.amount) : '—'}</div>
+        <div class="stat-sub">${peak ? `Day ${peak.day} of ${esc(fmtMonth(view.month))}` : 'No spend recorded'}</div>
+      </div>
+      <div class="stats-kpi">
+        <div class="stat-label">Top Category</div>
+        <div class="stats-kpi-val">${topCat ? esc(topCat.label) : '—'}</div>
+        <div class="stat-sub">${topCat ? `${fmtMoney(topCat.total)} (${topCat.sharePct}%)` : 'No non-recurring spend'}</div>
+      </div>
+    </div>
+    <div class="stats-footnote">
+      <span><strong>6-mo non-recurring avg:</strong> ${fmtMoney(sixAvg)}/mo (${momDelta >= 0 ? '+' : '-'}${fmtMoney(Math.abs(momDelta))} MoM)</span>
+      <span><strong>Classification:</strong> ${cls.deterministicPct}% deterministic (${cls.deterministic} rules/cache${cls.manual ? `, ${cls.manual} manual` : ''}${cls.fallback ? `, ${cls.fallback} fallback` : ''})</span>
+    </div>
     <div class="charts-grid">
       <div class="chart-box">
         <div class="chart-title">Recurring by Category</div>
-        <div class="donut-wrap">${renderDonutSvg(recSegs, currentView.totals.recurring)}<div class="legend">${legend(recSegs)}</div></div>
+        <div class="donut-wrap">${renderDonutSvg(recSegs, view.totals.recurring)}<div class="legend">${legend(recSegs)}</div></div>
       </div>
       <div class="chart-box">
         <div class="chart-title">Non-Recurring by Category</div>
-        <div class="donut-wrap">${renderDonutSvg(nrSegs, currentView.totals.nonRecurring)}<div class="legend">${legend(nrSegs)}</div></div>
+        <div class="donut-wrap">${renderDonutSvg(nrSegs, view.totals.nonRecurring)}<div class="legend">${legend(nrSegs)}</div></div>
       </div>
     </div>
     <div class="chart-box" style="margin-bottom:16px">
       <div class="chart-title">6-Month Comparison (Navy: Recurring · Teal: Non-Recurring)</div>
-      ${renderMomSvg(currentView.monthlyHistory)}
+      ${renderMomSvg(view.monthlyHistory)}
     </div>
     <div class="chart-box">
-      <div class="chart-title">Daily Non-Recurring Spend (${esc(fmtMonth(currentView.month))})</div>
-      ${renderDailySvg(currentView.dailyNonRecurring)}
+      <div class="chart-title">Daily Non-Recurring Spend (${esc(fmtMonth(view.month))})</div>
+      ${renderDailySvg(view.dailyNonRecurring)}
     </div>
   `;
+}
+
+function openStatsModal() {
+  if (!currentView) return;
+  renderStatsContent(currentView);
   $('stats-dialog').showModal();
 }
 
@@ -369,9 +438,11 @@ function renderAll(view) {
   currentView = view;
   currentMonth = view.month;
   $('month-label').textContent = fmtMonth(view.month);
+  syncCurrencyChrome();
   renderSummary(view);
   renderRecurring(view);
   renderNonRecurring(view);
+  if ($('stats-dialog').open) renderStatsContent(view);
 
   document.querySelectorAll('[data-del]').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -400,8 +471,9 @@ function renderAll(view) {
 async function loadMonth(ym = '') {
   const q = ym ? `?month=${encodeURIComponent(ym)}` : '';
   const view = await api(`/api/finance${q}`);
-  if (!currentView && view.currency && SYMBOLS[view.currency]) {
-    displayCurrency = view.currency;
+  if (!currentView) {
+    const saved = loadSavedCurrency();
+    displayCurrency = saved || (view.currency && SYMBOLS[view.currency] ? view.currency : 'INR');
     $('currency-select').value = displayCurrency;
   }
   renderAll(view);
@@ -416,12 +488,21 @@ function stepMonth(delta) {
 
 $('prev-month').addEventListener('click', () => stepMonth(-1));
 $('next-month').addEventListener('click', () => stepMonth(1));
-$('currency-select').addEventListener('change', (e) => {
+$('currency-select').addEventListener('change', async (e) => {
   displayCurrency = e.target.value;
+  saveCurrency(displayCurrency);
+  syncCurrencyChrome();
   if (currentView) renderAll(currentView);
+  try {
+    await api('/api/finance/settings', {
+      method: 'PATCH',
+      body: JSON.stringify({ currency: displayCurrency, month: currentMonth }),
+    });
+  } catch {
+    // localStorage still persists display currency
+  }
 });
 $('stats-btn').addEventListener('click', openStatsModal);
-$('ingest-btn').addEventListener('click', () => $('ingest-dialog').showModal());
 $('fab-add').addEventListener('click', () => openAddModal(null, 'non-recurring'));
 
 document.querySelectorAll('[data-close]').forEach((btn) => {
@@ -470,46 +551,14 @@ $('refresh-btn').addEventListener('click', async () => {
       new Promise((r) => setTimeout(r, 700)),
     ]);
     renderAll(res.view);
-    const { added, matchedRecurring, skipped } = res.report;
-    showToast(`Sync complete: ${added.length} added, ${matchedRecurring.length} recurring matched, ${skipped.length} skipped`);
+    const { added, matchedRecurring } = res.report;
+    const msg = added.length || matchedRecurring.length
+      ? `Ledger refreshed: ${added.length} new, ${matchedRecurring.length} recurring matched`
+      : 'Ledger up to date';
+    showToast(msg);
   } finally {
     btn.classList.remove('spinning');
   }
-});
-
-$('run-email-parse').addEventListener('click', async () => {
-  const res = await api('/api/finance/parse-email', {
-    method: 'POST',
-    body: JSON.stringify({
-      messageId: `manual-email-${Date.now()}`,
-      date: `${currentMonth}-07`,
-      subject: $('email-subject').value,
-      snippet: $('email-snippet').value,
-      commit: true,
-      month: currentMonth,
-    }),
-  });
-  const box = $('parse-result');
-  box.classList.remove('hidden');
-  if (res.parsed.skipped) {
-    box.textContent = `Skipped (${res.parsed.reason})`;
-  } else if (res.parsed.type === 'recurring-match') {
-    box.textContent = `Matched recurring bill: ${res.parsed.recurringName} (${fmtMoney(res.parsed.amount)})`;
-    renderAll(res.view);
-  } else {
-    const tx = res.parsed.transaction;
-    box.textContent = `Classified via ${tx.classificationMethod}: ${tx.merchant} -> ${tx.category}${tx.subcategory ? ` / ${tx.subcategory}` : ''} (${fmtMoney(tx.amount)})`;
-    renderAll(res.view);
-  }
-});
-
-$('run-csv-import').addEventListener('click', async () => {
-  const res = await api('/api/finance/import-csv', {
-    method: 'POST',
-    body: JSON.stringify({ csv: $('csv-input').value, month: currentMonth }),
-  });
-  renderAll(res.view);
-  showToast(`Imported ${res.result.addedCount} CSV transactions`);
 });
 
 $('chat-form').addEventListener('submit', async (e) => {
@@ -522,7 +571,7 @@ $('chat-form').addEventListener('submit', async (e) => {
   thread.innerHTML += `<div class="chat-msg chat-user">${esc(q)}</div>`;
   const res = await api('/api/finance/chat', {
     method: 'POST',
-    body: JSON.stringify({ question: q, month: currentMonth }),
+    body: JSON.stringify({ question: q, month: currentMonth, currency: displayCurrency }),
   });
   thread.innerHTML += `<div class="chat-msg chat-bot">${esc(res.reply)}</div>`;
   thread.scrollTop = thread.scrollHeight;

@@ -102,6 +102,11 @@ test('month view computes 6-month history and daily non-recurring spend in INR',
   assert.equal(view.daily_non_recurring.length, 31);
   assert.ok(view.totals.recurring > 0);
   assert.ok(view.totals.nonRecurring > 0);
+  assert.equal(view.stats.recurringSharePct + view.stats.nonRecurringSharePct, 100);
+  assert.ok(view.stats.dailyAverage > 0);
+  assert.ok(view.stats.peakDay && view.stats.peakDay.amount > 0);
+  assert.ok(view.stats.topCategory && view.stats.topCategory.label);
+  assert.ok(view.stats.classification.deterministicPct >= 0 && view.stats.classification.deterministicPct <= 100);
 });
 
 test('HTTP server serves INR ledger, refresh, item CRUD (add/edit/delete), and pluggable Input Engine chat', async () => {
@@ -151,6 +156,25 @@ test('HTTP server serves INR ledger, refresh, item CRUD (add/edit/delete), and p
     const chat = await rChat.json();
     assert.match(chat.reply, /Travel spend in 2026-12/i);
     assert.match(chat.reply, /₹/);
+
+    const rSet = await fetch(`${base}/api/finance/settings`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ currency: 'USD', month: '2026-12' }),
+    });
+    assert.equal(rSet.status, 200);
+    const setRes = await rSet.json();
+    assert.equal(setRes.currency, 'USD');
+    assert.equal(setRes.view.currency, 'USD');
+
+    const rChatUsd = await fetch(`${base}/api/finance/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ question: 'How much did I spend on travel?', month: '2026-12', currency: 'USD' }),
+    });
+    assert.equal(rChatUsd.status, 200);
+    const chatUsd = await rChatUsd.json();
+    assert.match(chatUsd.reply, /\$/);
 
     const rDel = await fetch(`${base}/api/finance/items/${added.item.id}?month=2026-12`, { method: 'DELETE' });
     assert.equal(rDel.status, 200);
