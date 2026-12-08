@@ -2,29 +2,29 @@
   {
     "messageId": "msg-inbox-9001",
     "date": "2026-12-07",
-    "sender": "alerts@examplebank.com",
-    "subject": "Card transaction alert: $19.50 at Bluebird Coffee Bakery",
-    "snippet": "Your Travel Card ending in 8814 was charged USD 19.50 at Bluebird Coffee Bakery on 2026-12-07."
+    "sender": "alerts@examplebank.in",
+    "subject": "Card transaction alert: Rs. 480 at Bluebird Coffee Bakery",
+    "snippet": "Your Credit Card ending in 7821 was charged INR 480.00 at Bluebird Coffee Bakery on 2026-12-07."
   },
   {
     "messageId": "msg-inbox-9002",
     "date": "2026-12-07",
-    "sender": "alerts@examplebank.com",
-    "subject": "Debit alert: $34.00 at City Uber Cab",
-    "snippet": "A payment of $34.00 at City Uber Cab was debited from card ending 8814."
+    "sender": "alerts@examplebank.in",
+    "subject": "UPI debit alert: INR 640 at City Uber Cab",
+    "snippet": "A payment of ₹640.00 at City Uber Cab was debited from account ending 4012."
   },
   {
     "messageId": "msg-inbox-9003",
     "date": "2026-12-07",
-    "sender": "billing@exampleutility.com",
-    "subject": "Payment received: $88.00 for City Electric Utility",
-    "snippet": "Thank you. Your monthly payment of USD 88.00 for City Electric Utility was debited from account ending 1042."
+    "sender": "billing@exampleutility.in",
+    "subject": "Payment received: INR 2,400 for City Electric Utility",
+    "snippet": "Thank you. Your monthly payment of INR 2,400.00 for City Electric Utility was debited from account ending 4012."
   },
   {
     "messageId": "msg-inbox-9004",
     "date": "2026-12-07",
-    "sender": "security@examplebank.com",
+    "sender": "security@examplebank.in",
     "subject": "Your one-time password (OTP) is 482910",
-    "snippet": "Use verification code 482910 to approve $500.00. Do not share this OTP."
+    "snippet": "Use verification code 482910 to approve INR 25,000.00. Do not share this OTP."
   }
 ]

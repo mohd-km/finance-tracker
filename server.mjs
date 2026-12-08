@@ -198,6 +198,13 @@ export function createServer({ demo = process.env.FINANCE_DEMO === '1' } = {}) {
         return sendJson(res, 201, { item, view: store.getMonthView(body.month || '') });
       }
 
+      if (pathname.startsWith('/api/finance/items/') && req.method === 'PATCH') {
+        const id = decodeURIComponent(pathname.slice('/api/finance/items/'.length));
+        const body = await readBody(req);
+        const item = store.editItem(id, body);
+        return sendJson(res, item ? 200 : 404, { item, view: store.getMonthView(body.month || url.searchParams.get('month') || '') });
+      }
+
       if (pathname.startsWith('/api/finance/items/') && req.method === 'DELETE') {
         const id = decodeURIComponent(pathname.slice('/api/finance/items/'.length));
         const removed = store.deleteItem(id);
@@ -208,7 +215,7 @@ export function createServer({ demo = process.env.FINANCE_DEMO === '1' } = {}) {
         const body = await readBody(req);
         const monthView = store.getMonthView(body.month || '');
         const answer = await runPluggableAgent(body.question || '', monthView, store);
-        return sendJson(res, 200, answer);
+        return sendJson(res, 200, { ...answer, view: store.getMonthView(body.month || '') });
       }
 
       // Static files from public/

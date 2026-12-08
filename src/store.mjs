@@ -131,7 +131,8 @@ export class FinanceStore {
     return {
       month: selected,
       availableMonths: months,
-      currency: this.state.currency || this.config.currency || 'USD',
+      currency: this.state.currency || this.config.currency || 'INR',
+      locale: this.config.locale || ((this.state.currency || this.config.currency || 'INR') === 'INR' ? 'en-IN' : 'en-US'),
       accounts: this.config.accounts || [],
       recurringCategories: this.config.recurringCategories || [],
       nonRecurringSpecs: this.config.nonRecurringCategories || [],
@@ -145,7 +146,9 @@ export class FinanceStore {
       nonRecurringCategories: [...catMap.values()],
       transactions: monthTx,
       monthlyHistory,
+      monthly_history: monthlyHistory,
       dailyNonRecurring: dailyTotals,
+      daily_non_recurring: dailyTotals,
       lastRefresh: this.lastRefresh,
     };
   }
@@ -265,6 +268,33 @@ export class FinanceStore {
     return tx;
   }
 
+  editItem(id, patch = {}) {
+    const rec = this.state.recurring.find((x) => x.id === id);
+    if (rec) {
+      if (patch.name !== undefined && String(patch.name).trim()) rec.name = String(patch.name).trim();
+      if (patch.category !== undefined && String(patch.category).trim()) rec.category = String(patch.category).trim();
+      if (patch.amount !== undefined && Number(patch.amount) > 0) rec.amount = Math.round(Number(patch.amount) * 100) / 100;
+      if (patch.billingCycle && ['monthly', 'quarterly', 'yearly'].includes(patch.billingCycle)) rec.billingCycle = patch.billingCycle;
+      if (patch.priority && ['essential', 'temporary', 'personal'].includes(patch.priority)) rec.priority = patch.priority;
+      if (patch.account !== undefined && String(patch.account).trim()) rec.account = String(patch.account).trim();
+      this._persist();
+      return rec;
+    }
+    const tx = this.state.transactions.find((x) => x.id === id);
+    if (tx) {
+      if (patch.merchant !== undefined && String(patch.merchant).trim()) tx.merchant = String(patch.merchant).trim();
+      else if (patch.name !== undefined && String(patch.name).trim()) tx.merchant = String(patch.name).trim();
+      if (patch.amount !== undefined && Number(patch.amount) > 0) tx.amount = Math.round(Number(patch.amount) * 100) / 100;
+      if (patch.date && /^\d{4}-\d{2}-\d{2}$/.test(String(patch.date))) tx.date = String(patch.date);
+      if (patch.category !== undefined && String(patch.category).trim()) tx.category = String(patch.category).trim();
+      if (patch.subcategory !== undefined) tx.subcategory = String(patch.subcategory || '').trim();
+      if (patch.account !== undefined && String(patch.account).trim()) tx.account = String(patch.account).trim();
+      this._persist();
+      return tx;
+    }
+    return null;
+  }
+
   deleteItem(id) {
     const rLen = this.state.recurring.length;
     this.state.recurring = this.state.recurring.filter((x) => x.id !== id);
@@ -283,26 +313,47 @@ export class FinanceStore {
 
   answerQuestion(question, ym) {
     const view = this.getMonthView(ym);
-    const q = String(question || '').toLowerCase();
-    const cur = view.currency;
-    const fmt = (n) => `${cur} ${Math.round(n).toLocaleString('en-US')}`;
+    const q = String(question || '').trim();
+    const lower = q.toLowerCase();
+    const cur = view.currency || 'INR';
+    const symbols = { INR: '₹', USD: '$', EUR: '€', GBP: '£' };
+    const sym = symbols[cur] || `${cur} `;
+    const loc = cur === 'INR' ? 'en-IN' : 'en-US';
+    const fmt = (n) => `${sym}${Math.round(n).toLocaleString(loc)}`;
+
+    // Support quick natural-language expense logging via Input Engine (e.g. "add ₹450 coffee")
+    const addMatch = q.match(/^add\s+(?:₹|rs\.?|inr|\$|€|£)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s+(?:for\s+|at\s+)?(.+)$/i);
+    if (addMatch) {
+      const amount = parseFloat(addMatch[1].replace(/,/g, ''));
+      const merchant = addMatch[2].trim();
+      if (amount > 0 && merchant) {
+        const added = this.addItem({
+          kind: 'non-recurring',
+          merchant,
+          amount,
+          date: `${view.month}-07`,
+          month: view.month,
+        });
+        return `Added ${added.merchant} (${fmt(added.amount)}) under ${added.category}${added.subcategory ? ` / ${added.subcategory}` : ''} for ${view.month}.`;
+      }
+    }
 
     const topCats = [...view.nonRecurringCategories]
       .filter((c) => c.total > 0)
       .sort((a, b) => b.total - a.total);
 
-    if (/travel|flight|cab|hotel|train|bus/.test(q)) {
+    if (/travel|flight|cab|hotel|train|bus/.test(lower)) {
       const travel = view.nonRecurringCategories.find((c) => c.key === 'Travel');
       const subs = Object.entries(travel?.subcategories || {})
         .map(([k, v]) => `${k} ${fmt(v)}`)
         .join(', ');
       return `Travel spend in ${view.month} is ${fmt(travel?.total || 0)} across ${travel?.count || 0} transactions${subs ? ` (${subs})` : ''}.`;
     }
-    if (/recurring|subscription|fixed|rent|bill/.test(q)) {
+    if (/recurring|subscription|fixed|rent|bill/.test(lower)) {
       const unpaid = view.recurring.filter((r) => !r.paid).map((r) => r.name);
       return `Normalized recurring spend for ${view.month} is ${fmt(view.totals.recurring)}/mo (${fmt(view.totals.recurringPaid)} matched as paid).${unpaid.length ? ` Still expected: ${unpaid.join(', ')}.` : ' All recurring items matched.'}`;
     }
-    if (/trend|month|compare|history|mom|average/.test(q)) {
+    if (/trend|month|compare|history|mom|average/.test(lower)) {
       const avg = Math.round(view.monthlyHistory.reduce((s, h) => s + h.non_recurring, 0) / view.monthlyHistory.length);
       const prev = view.monthlyHistory[view.monthlyHistory.length - 2];
       const delta = prev ? view.totals.nonRecurring - prev.non_recurring : 0;
