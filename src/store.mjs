@@ -2,6 +2,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { appendTransactionsJsonl, classifyExpense, merchantCacheKey, parseBankEmail, parseCsvExpenses } from './classifier.mjs';
 
+const CURRENCY_META = {
+  INR: { symbol: '₹', locale: 'en-IN' },
+  USD: { symbol: '$', locale: 'en-US' },
+  EUR: { symbol: '€', locale: 'en-US' },
+  GBP: { symbol: '£', locale: 'en-GB' },
+  SGD: { symbol: 'S$', locale: 'en-SG' },
+  AED: { symbol: 'AED ', locale: 'en-AE' },
+  AUD: { symbol: 'A$', locale: 'en-AU' },
+  CAD: { symbol: 'C$', locale: 'en-CA' },
+  JPY: { symbol: '¥', locale: 'ja-JP' },
+};
+
 export function monthlyEquivalent(amount, billingCycle = 'monthly') {
   const n = Number(amount) || 0;
   const c = String(billingCycle || 'monthly').toLowerCase();
@@ -128,11 +140,51 @@ export class FinanceStore {
       }
     }
 
+    // Summary & admin stats for the Stats modal
+    const combinedTotal = recurringTotal + nonRecurringTotal;
+    const recurringSharePct = combinedTotal > 0 ? Math.round((recurringTotal / combinedTotal) * 100) : 0;
+    const nonRecurringSharePct = combinedTotal > 0 ? Math.max(0, 100 - recurringSharePct) : 0;
+    const activeDays = dailyTotals.filter((d) => d.amount > 0);
+    const activeSpendDays = activeDays.length;
+    const dailyAverage = activeSpendDays > 0 ? Math.round(nonRecurringTotal / activeSpendDays) : 0;
+    const peakDayObj = activeDays.reduce((best, d) => (!best || d.amount > best.amount ? d : best), null);
+    const peakDay = peakDayObj ? { day: peakDayObj.day, amount: Math.round(peakDayObj.amount) } : null;
+    const topCatObj = [...catMap.values()].filter((c) => c.total > 0).sort((a, b) => b.total - a.total)[0] || null;
+    const topCategory = topCatObj
+      ? {
+          label: topCatObj.label,
+          total: Math.round(topCatObj.total),
+          sharePct: nonRecurringTotal > 0 ? Math.round((topCatObj.total / nonRecurringTotal) * 100) : 0,
+        }
+      : null;
+    const sixMonthAvgNonRecurring = Math.round(
+      monthlyHistory.reduce((s, h) => s + h.non_recurring, 0) / Math.max(1, monthlyHistory.length)
+    );
+    const prevMonth = monthlyHistory[monthlyHistory.length - 2];
+    const momDelta = prevMonth ? nonRecurringTotal - prevMonth.non_recurring : 0;
+    let deterministicCount = 0;
+    let fallbackCount = 0;
+    let manualCount = 0;
+    for (const tx of monthTx) {
+      if (tx.source === 'manual' || tx.source === 'composer') {
+        manualCount += 1;
+      } else if (tx.classificationMethod === 'default-fallback' || tx.category === 'Miscellaneous') {
+        fallbackCount += 1;
+      } else {
+        deterministicCount += 1;
+      }
+    }
+    const autoTotal = deterministicCount + fallbackCount;
+    const deterministicPct = autoTotal > 0 ? Math.round((deterministicCount / autoTotal) * 100) : 100;
+
+    const activeCurrency = this.state.currency || this.config.currency || 'INR';
+    const curMeta = CURRENCY_META[activeCurrency] || CURRENCY_META.INR;
+
     return {
       month: selected,
       availableMonths: months,
-      currency: this.state.currency || this.config.currency || 'INR',
-      locale: this.config.locale || ((this.state.currency || this.config.currency || 'INR') === 'INR' ? 'en-IN' : 'en-US'),
+      currency: activeCurrency,
+      locale: this.config.locale && activeCurrency === this.config.currency ? this.config.locale : curMeta.locale,
       accounts: this.config.accounts || [],
       recurringCategories: this.config.recurringCategories || [],
       nonRecurringSpecs: this.config.nonRecurringCategories || [],
@@ -140,7 +192,23 @@ export class FinanceStore {
         recurring: recurringTotal,
         recurringPaid: recurringPaidTotal,
         nonRecurring: nonRecurringTotal,
-        combined: recurringTotal + nonRecurringTotal,
+        combined: combinedTotal,
+      },
+      stats: {
+        recurringSharePct,
+        nonRecurringSharePct,
+        activeSpendDays,
+        dailyAverage,
+        peakDay,
+        topCategory,
+        sixMonthAvgNonRecurring,
+        momDelta,
+        classification: {
+          deterministic: deterministicCount,
+          fallback: fallbackCount,
+          manual: manualCount,
+          deterministicPct,
+        },
       },
       recurring: recurringItems,
       nonRecurringCategories: [...catMap.values()],
@@ -151,6 +219,14 @@ export class FinanceStore {
       daily_non_recurring: dailyTotals,
       lastRefresh: this.lastRefresh,
     };
+  }
+
+  setCurrency(currency) {
+    const code = String(currency || '').toUpperCase();
+    if (!CURRENCY_META[code]) throw new Error(`Unsupported currency: ${currency}`);
+    this.state.currency = code;
+    this._persist();
+    return code;
   }
 
   ingestEmails(emails) {
@@ -311,18 +387,18 @@ export class FinanceStore {
     return false;
   }
 
-  answerQuestion(question, ym) {
+  answerQuestion(question, ym, currencyOverride = '') {
     const view = this.getMonthView(ym);
     const q = String(question || '').trim();
     const lower = q.toLowerCase();
-    const cur = view.currency || 'INR';
-    const symbols = { INR: '₹', USD: '$', EUR: '€', GBP: '£' };
-    const sym = symbols[cur] || `${cur} `;
-    const loc = cur === 'INR' ? 'en-IN' : 'en-US';
-    const fmt = (n) => `${sym}${Math.round(n).toLocaleString(loc)}`;
+    const cur = (currencyOverride && CURRENCY_META[String(currencyOverride).toUpperCase()])
+      ? String(currencyOverride).toUpperCase()
+      : (view.currency || 'INR');
+    const meta = CURRENCY_META[cur] || CURRENCY_META.INR;
+    const fmt = (n) => `${meta.symbol}${Math.round(n).toLocaleString(meta.locale)}`;
 
     // Support quick natural-language expense logging via Input Engine (e.g. "add ₹450 coffee")
-    const addMatch = q.match(/^add\s+(?:₹|rs\.?|inr|\$|€|£)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s+(?:for\s+|at\s+)?(.+)$/i);
+    const addMatch = q.match(/^add\s+(?:₹|rs\.?|inr|s\$|a\$|c\$|aed|\$|€|£|¥)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s+(?:for\s+|at\s+)?(.+)$/i);
     if (addMatch) {
       const amount = parseFloat(addMatch[1].replace(/,/g, ''));
       const merchant = addMatch[2].trim();

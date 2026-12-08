@@ -63,12 +63,14 @@ function sendJson(res, status, data) {
   res.end(body);
 }
 
-async function runPluggableAgent(question, monthView, store) {
+async function runPluggableAgent(question, monthView, store, currencyOverride = '') {
   const backend = (process.env.FINANCE_AGENT_BACKEND || 'local').toLowerCase();
+  const activeCurrency = currencyOverride || monthView.currency;
   const contextSummary = JSON.stringify({
     month: monthView.month,
-    currency: monthView.currency,
+    currency: activeCurrency,
     totals: monthView.totals,
+    stats: monthView.stats,
     categories: monthView.nonRecurringCategories.map((c) => ({
       category: c.label,
       total: c.total,
@@ -81,7 +83,7 @@ async function runPluggableAgent(question, monthView, store) {
   if (backend === 'local' || !backend) {
     return {
       backend: 'local-deterministic',
-      reply: store.answerQuestion(question, monthView.month),
+      reply: store.answerQuestion(question, monthView.month, activeCurrency),
     };
   }
 
@@ -91,11 +93,11 @@ async function runPluggableAgent(question, monthView, store) {
     try {
       const args = backend === 'claude' ? ['-p', prompt] : [prompt];
       const { stdout } = await execFileAsync(backend, args, { timeout: 45000 });
-      return { backend, reply: stdout.trim() || store.answerQuestion(question, monthView.month) };
+      return { backend, reply: stdout.trim() || store.answerQuestion(question, monthView.month, activeCurrency) };
     } catch {
       return {
         backend: `${backend}-fallback-local`,
-        reply: store.answerQuestion(question, monthView.month),
+        reply: store.answerQuestion(question, monthView.month, activeCurrency),
       };
     }
   }
@@ -149,7 +151,7 @@ async function runPluggableAgent(question, monthView, store) {
 
   return {
     backend: 'local-deterministic',
-    reply: store.answerQuestion(question, monthView.month),
+    reply: store.answerQuestion(question, monthView.month, activeCurrency),
   };
 }
 
@@ -211,10 +213,19 @@ export function createServer({ demo = process.env.FINANCE_DEMO === '1' } = {}) {
         return sendJson(res, removed ? 200 : 404, { removed, view: store.getMonthView(url.searchParams.get('month') || '') });
       }
 
+      if (pathname === '/api/finance/settings' && req.method === 'PATCH') {
+        const body = await readBody(req);
+        if (body.currency) store.setCurrency(body.currency);
+        return sendJson(res, 200, {
+          currency: store.state.currency,
+          view: store.getMonthView(body.month || url.searchParams.get('month') || ''),
+        });
+      }
+
       if (pathname === '/api/finance/chat' && req.method === 'POST') {
         const body = await readBody(req);
         const monthView = store.getMonthView(body.month || '');
-        const answer = await runPluggableAgent(body.question || '', monthView, store);
+        const answer = await runPluggableAgent(body.question || '', monthView, store, body.currency || '');
         return sendJson(res, 200, { ...answer, view: store.getMonthView(body.month || '') });
       }
 
