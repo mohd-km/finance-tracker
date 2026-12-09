@@ -4,6 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { classifyExpense, parseBankEmail, parseCsvExpenses } from './src/classifier.mjs';
 import { FinanceStore, monthlyEquivalent } from './src/store.mjs';
+import { createProvider } from './src/agent-provider.mjs';
+import { parseExpenseCommand, parseReceiptText } from './src/input-engine.mjs';
 import { createServer } from './server.mjs';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
@@ -178,6 +180,140 @@ test('HTTP server serves INR ledger, refresh, item CRUD (add/edit/delete), and p
 
     const rDel = await fetch(`${base}/api/finance/items/${added.item.id}?month=2026-12`, { method: 'DELETE' });
     assert.equal(rDel.status, 200);
+  } finally {
+    server.close();
+  }
+});
+
+test('Input Engine parses expense commands and receipt notes deterministically', () => {
+  assert.deepEqual(parseExpenseCommand('add ₹450 coffee'), { amount: 450, merchant: 'Coffee' });
+  assert.deepEqual(parseExpenseCommand('spent 1,250 on Apollo Pharmacy'), { amount: 1250, merchant: 'Apollo Pharmacy' });
+  assert.deepEqual(parseExpenseCommand('paid Uber 380'), { amount: 380, merchant: 'Uber' });
+  assert.equal(parseExpenseCommand('How much did I spend on travel?'), null);
+
+  const receipt = parseReceiptText('Harbor Coffee Roasters\nLatte x2\nGrand Total: ₹540');
+  assert.deepEqual(receipt, { amount: 540, merchant: 'Harbor Coffee Roasters' });
+});
+
+test('agent provider selects local, API key, and handles fallback cleanly', async () => {
+  const local = createProvider({ FINANCE_AGENT_BACKEND: 'local', PATH: '' });
+  assert.equal(local.mode, 'local');
+  assert.equal(local.answer, null);
+
+  const mockFetch = async () => ({
+    ok: true,
+    json: async () => ({ choices: [{ message: { content: 'Travel spend is ₹14,900.' } }] }),
+  });
+  const api = createProvider({ FINANCE_AGENT_BACKEND: 'openai', OPENAI_API_KEY: 'sk-test-key' }, mockFetch);
+  assert.equal(api.mode, 'api');
+  assert.equal(api.kind, 'openai');
+  assert.equal(await api.answer('test prompt'), 'Travel spend is ₹14,900.');
+
+  const missingKey = createProvider({ FINANCE_AGENT_BACKEND: 'openai', PATH: '' });
+  assert.equal(missingKey.mode, 'local');
+  assert.match(missingKey.label, /no API key/i);
+});
+
+test('Input Engine HTTP API supports logging, quoted replies, edit with ledger sync, attachments, retry, budgets, and clear', async () => {
+  let failNext = false;
+  const mockProvider = {
+    mode: 'api',
+    kind: 'openai',
+    label: 'Mock API',
+    explicit: true,
+    answer: async (prompt) => {
+      if (failNext) {
+        failNext = false;
+        throw new Error('simulated timeout');
+      }
+      return prompt.includes('replying to:') ? 'Quoted follow-up answered.' : 'Answered from mock API.';
+    },
+  };
+  const server = createServer({ demo: true, provider: mockProvider });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. Log expense via Input Engine + delivery tick reaches 'read'
+    const rLog = await fetch(`${base}/api/input/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'add ₹450 Harbor Coffee', month: '2026-12', currency: 'INR', wait: true }),
+    });
+    assert.equal(rLog.status, 200);
+    const logged = await rLog.json();
+    assert.equal(logged.message.status, 'read');
+    assert.equal(logged.job.state, 'done');
+    assert.ok(logged.view.transactions.some((t) => t.merchant === 'Harbor Coffee' && t.amount === 450));
+
+    // 2. Edit sent message reverts old expense and logs updated amount
+    const rEdit = await fetch(`${base}/api/input/messages/${logged.message.id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'add ₹620 Harbor Coffee', month: '2026-12', currency: 'INR', wait: true }),
+    });
+    assert.equal(rEdit.status, 200);
+    const edited = await rEdit.json();
+    assert.ok(edited.message.editedAt);
+    assert.ok(!edited.view.transactions.some((t) => t.merchant === 'Harbor Coffee' && t.amount === 450));
+    assert.ok(edited.view.transactions.some((t) => t.merchant === 'Harbor Coffee' && t.amount === 620));
+
+    // 3. Receipt note attachment logs expense automatically
+    const rReceipt = await fetch(`${base}/api/input/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        text: '',
+        attachments: [{ name: 'bakery-receipt.txt', type: 'text/plain', size: 42, text: 'Corner Bakery\nTotal: ₹310' }],
+        month: '2026-12',
+        wait: true,
+      }),
+    });
+    assert.equal(rReceipt.status, 200);
+    const receiptRes = await rReceipt.json();
+    assert.ok(receiptRes.view.transactions.some((t) => t.merchant === 'Corner Bakery' && t.amount === 310));
+
+    // 4. Budget check runs deterministically
+    const rBudget = await fetch(`${base}/api/input/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Check my budgets', month: '2026-12', wait: true }),
+    });
+    assert.equal(rBudget.status, 200);
+    const budgetJob = await (await fetch(`${base}/api/input/jobs/${(await rBudget.json()).job.id}`)).json();
+    assert.match(budgetJob.reply.text, /Food:/);
+
+    // 5. Quoted reply + failure + one-tap Retry
+    failNext = true;
+    const rFail = await fetch(`${base}/api/input/messages`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Why was travel higher?', replyTo: logged.message.id, month: '2026-12', wait: true }),
+    });
+    assert.equal(rFail.status, 200);
+    const failed = await rFail.json();
+    assert.equal(failed.message.status, 'failed');
+    assert.equal(failed.message.quote.id, logged.message.id);
+
+    const rRetry = await fetch(`${base}/api/input/messages/${failed.message.id}/retry`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ month: '2026-12', wait: true }),
+    });
+    assert.equal(rRetry.status, 200);
+    const retried = await rRetry.json();
+    assert.equal(retried.message.status, 'read');
+    const retryJob = await (await fetch(`${base}/api/input/jobs/${retried.job.id}`)).json();
+    assert.equal(retryJob.reply.text, 'Quoted follow-up answered.');
+
+    // 6. History & Clear
+    const histBefore = await (await fetch(`${base}/api/input`)).json();
+    assert.ok(histBefore.messages.length >= 6);
+    const rClear = await fetch(`${base}/api/input`, { method: 'DELETE' });
+    assert.equal(rClear.status, 200);
+    const histAfter = await (await fetch(`${base}/api/input`)).json();
+    assert.equal(histAfter.messages.length, 0);
   } finally {
     server.close();
   }

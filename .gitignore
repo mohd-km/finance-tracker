@@ -4,5 +4,6 @@ config/finance.json
 data/transactions.jsonl
 data/ledger.json
 data/merchant-cache.json
+data/input-engine.json
 *.log
 .DS_Store

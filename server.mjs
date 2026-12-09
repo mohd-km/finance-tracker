@@ -1,13 +1,12 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { FinanceStore } from './src/store.mjs';
 import { parseBankEmail } from './src/classifier.mjs';
+import { createProvider } from './src/agent-provider.mjs';
+import { InputEngine } from './src/input-engine.mjs';
 
-const execFileAsync = promisify(execFile);
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.join(rootDir, 'public');
 
@@ -63,9 +62,10 @@ function sendJson(res, status, data) {
   res.end(body);
 }
 
-async function runPluggableAgent(question, monthView, store, currencyOverride = '') {
-  const backend = (process.env.FINANCE_AGENT_BACKEND || 'local').toLowerCase();
+async function runPluggableAgent(question, monthView, store, provider, currencyOverride = '') {
   const activeCurrency = currencyOverride || monthView.currency;
+  const local = () => store.answerQuestion(question, monthView.month, activeCurrency);
+  if (!provider.answer) return { backend: 'local-deterministic', reply: local() };
   const contextSummary = JSON.stringify({
     month: monthView.month,
     currency: activeCurrency,
@@ -79,84 +79,40 @@ async function runPluggableAgent(question, monthView, store, currencyOverride = 
     })),
     monthlyHistory: monthView.monthlyHistory,
   });
-
-  if (backend === 'local' || !backend) {
-    return {
-      backend: 'local-deterministic',
-      reply: store.answerQuestion(question, monthView.month, activeCurrency),
-    };
-  }
-
   const prompt = `You are a concise personal finance assistant. Answer using only this ledger snapshot:\n${contextSummary}\n\nQuestion: ${question}`;
-
-  if (['claude', 'codex', 'gemini'].includes(backend)) {
-    try {
-      const args = backend === 'claude' ? ['-p', prompt] : [prompt];
-      const { stdout } = await execFileAsync(backend, args, { timeout: 45000 });
-      return { backend, reply: stdout.trim() || store.answerQuestion(question, monthView.month, activeCurrency) };
-    } catch {
-      return {
-        backend: `${backend}-fallback-local`,
-        reply: store.answerQuestion(question, monthView.month, activeCurrency),
-      };
-    }
+  try {
+    const reply = String(await provider.answer(prompt) || '').trim();
+    if (reply) return { backend: provider.kind, reply };
+  } catch {
+    // fall back cleanly
   }
-
-  if (backend === 'openai' && process.env.OPENAI_API_KEY) {
-    try {
-      const r = await fetch('https://api.openai.com/v1/chat/completions', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          model: process.env.OPENAI_MODEL || 'gpt-4o-mini',
-          messages: [{ role: 'user', content: prompt }],
-          temperature: 0.2,
-        }),
-        signal: AbortSignal.timeout(25000),
-      });
-      if (r.ok) {
-        const j = await r.json();
-        const text = j.choices?.[0]?.message?.content?.trim();
-        if (text) return { backend: 'openai', reply: text };
-      }
-    } catch {
-      // fall back cleanly
-    }
-  }
-
-  if (backend === 'ollama') {
-    try {
-      const base = process.env.OLLAMA_URL || 'http://127.0.0.1:11434';
-      const r = await fetch(`${base}/api/generate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: process.env.OLLAMA_MODEL || 'qwen2.5:7b',
-          prompt,
-          stream: false,
-        }),
-        signal: AbortSignal.timeout(25000),
-      });
-      if (r.ok) {
-        const j = await r.json();
-        if (j.response) return { backend: 'ollama', reply: String(j.response).trim() };
-      }
-    } catch {
-      // fall back cleanly
-    }
-  }
-
-  return {
-    backend: 'local-deterministic',
-    reply: store.answerQuestion(question, monthView.month, activeCurrency),
-  };
+  return { backend: `${provider.kind}-fallback-local`, reply: local() };
 }
 
-export function createServer({ demo = process.env.FINANCE_DEMO === '1' } = {}) {
+function sendJob(res, status, result, engine, store, month) {
+  return sendJson(res, status, {
+    message: result.message,
+    job: publicJob(result.job),
+    ...engine.info(),
+    view: store.getMonthView(month || ''),
+  });
+}
+
+function publicJob(job) {
+  if (!job) return null;
+  const { promise, ...rest } = job;
+  return rest;
+}
+
+export function createServer({ demo = process.env.FINANCE_DEMO === '1', env = process.env, provider = null } = {}) {
   const store = new FinanceStore(rootDir, { demo });
+  const agent = provider || createProvider(env);
+  const engine = new InputEngine({
+    store,
+    provider: agent,
+    filePath: path.join(rootDir, 'data', 'input-engine.json'),
+    persist: !demo,
+  });
 
   return http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', 'http://localhost');
@@ -225,8 +181,43 @@ export function createServer({ demo = process.env.FINANCE_DEMO === '1' } = {}) {
       if (pathname === '/api/finance/chat' && req.method === 'POST') {
         const body = await readBody(req);
         const monthView = store.getMonthView(body.month || '');
-        const answer = await runPluggableAgent(body.question || '', monthView, store, body.currency || '');
+        const answer = await runPluggableAgent(body.question || '', monthView, store, agent, body.currency || '');
         return sendJson(res, 200, { ...answer, view: store.getMonthView(body.month || '') });
+      }
+
+      // Input Engine: one conversation for logging, questions and budgets
+      if (pathname === '/api/input' && req.method === 'GET') {
+        return sendJson(res, 200, engine.history());
+      }
+
+      if (pathname === '/api/input' && req.method === 'DELETE') {
+        return sendJson(res, 200, { ...engine.clear(), view: store.getMonthView(url.searchParams.get('month') || '') });
+      }
+
+      if (pathname === '/api/input/messages' && req.method === 'POST') {
+        const body = await readBody(req, 2 * 1024 * 1024);
+        const result = engine.send(body);
+        if (body.wait) await result.job.promise;
+        return sendJob(res, body.wait ? 200 : 202, result, engine, store, body.month);
+      }
+
+      const msgMatch = pathname.match(/^\/api\/input\/messages\/([\w-]+)(\/retry)?$/);
+      if (msgMatch && ((req.method === 'PATCH' && !msgMatch[2]) || (req.method === 'POST' && msgMatch[2]))) {
+        const body = await readBody(req);
+        const result = msgMatch[2] ? engine.retry(msgMatch[1]) : engine.edit(msgMatch[1], body);
+        if (!result) return sendJson(res, 404, { error: 'Message not found' });
+        if (body.wait) await result.job.promise;
+        return sendJob(res, body.wait ? 200 : 202, result, engine, store, body.month || result.message.context?.month);
+      }
+
+      const jobMatch = pathname.match(/^\/api\/input\/jobs\/([\w-]+)$/);
+      if (jobMatch && req.method === 'GET') {
+        const job = engine.job(jobMatch[1]);
+        if (!job) return sendJson(res, 404, { error: 'Job not found' });
+        const message = engine.find(job.messageId);
+        const reply = job.replyId ? engine.find(job.replyId) : null;
+        const month = url.searchParams.get('month') || message?.context?.month || '';
+        return sendJson(res, 200, { job: publicJob(job), message, reply, view: job.state === 'running' ? null : store.getMonthView(month) });
       }
 
       // Static files from public/
@@ -255,5 +246,7 @@ if (isDirectRun) {
   const server = createServer();
   server.listen(port, host, () => {
     console.log(`Personal Finance Tracker v1 running at http://${host}:${port}`);
+    const agent = createProvider(process.env);
+    console.log(`Input Engine: ${agent.label}`);
   });
 }
