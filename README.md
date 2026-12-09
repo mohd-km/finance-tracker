@@ -17,7 +17,7 @@ Most budgeting apps lock automatic transaction tracking behind a paid cloud subs
 - **Canonical categories and subcategories:** Organize non-recurring spending into six clean categories (`Food`, `Shopping`, `Travel`, `Health`, `Entertainment`, `Miscellaneous`) with keyword subcategories including `Travel` (`Hotel`, `Flight`, `Train`, `Bus`, `Cab`), `Food` (`Online`, `Offline`), `Shopping` (`Online`, `Offline`), and `Health` (`Medical`, `Hygiene`).
 - **Month-on-month trends & summary stats:** Open the Stats modal for recurring vs non-recurring share, daily average spend, peak spend day, top category, deterministic classification summary, category donut charts, a 6-month grouped bar chart (`monthly_history`, oldest to newest), and a daily non-recurring spend breakdown (`daily_non_recurring`, day 1..N).
 - **Clean Refresh button:** A single circular Refresh button in the header triggers backend sync, deduplication, and classification without cluttering the interface with manual import dialogs.
-- **Floating `+` button & pluggable Input Engine:** The floating `+` button above the docked composer opens a preset-dropdown modal to add or edit recurring and non-recurring expenses. The docked Input Engine answers spend and trend questions offline (and logs quick expenses) or plugs into your API key (OpenAI, Gemini), local Ollama, or installed coding CLI (`claude`, `codex`, `gemini`).
+- **Floating `+` button & unified Input Engine:** The floating `+` button above the docked composer opens a preset-dropdown modal to add or edit recurring and non-recurring expenses. The docked Input Engine gives you one conversational thread to log expenses, attach receipt notes or images, check category budgets, and ask spending questions. It includes delivery ticks, live progress stages, full-screen History, swipe or button quoted replies, in-place editing of sent messages (automatically updating any expense logged by that message), one-tap Retry, and two-tap Clear. It works out of the box with a deterministic local engine, or connects automatically to your LLM API key (OpenAI, Anthropic, Gemini, Ollama) or an installed local coding CLI (`claude`, `codex`, `gemini`, `agy`).
 
 ## Backend architecture: deterministic scripts first + optional light LLM
 
@@ -42,9 +42,10 @@ flowchart LR
    - Message-ID deduplication writes to an append-only `transactions.jsonl` log so re-running Refresh or scheduled ingestion never double-counts a debit.
    - Expected recurring bills are matched and marked paid before one-off categorization runs.
    - A local merchant cache (`data/merchant-cache.json`) and canonical keyword/subcategory rules classify known merchants deterministically with zero token cost.
-2. **Optional light LLM usage via API key (better classification + Q&A):**
-   - Connect an API key (`OPENAI_API_KEY`, `GEMINI_API_KEY`, local `Ollama`, or a coding CLI) in `.env` when you want light LLM assistance on ambiguous merchants that miss keyword rules. Once classified, the merchant is saved to the local merchant cache so future transactions from the same merchant stay deterministic.
-   - The same optional backend powers conversational Q&A in the docked Input Engine for deeper trend analysis and spend breakdowns.
+2. **Unified Input Engine (API key, local coding CLI, or deterministic fallback):**
+   - Expense logging (`add ₹450 coffee`), receipt note parsing, and budget checks always run locally and deterministically in `src/input-engine.mjs` so your ledger updates immediately without waiting on a remote model.
+   - For open-ended spending questions, `FINANCE_AGENT_BACKEND=auto` picks the first available option: a custom command (`FINANCE_AGENT_CMD`), your own API key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, or local Ollama), an installed local coding CLI (`claude`, `codex`, `gemini`, `agy`), or the built-in local fallback.
+   - Every message tracks delivery ticks (`sent`, `delivered`, `read`, or `failed`), live progress stages, quoted replies, attachments (receipt notes or images), editing of sent messages with automatic ledger sync, one-tap Retry, and two-tap Clear inside full-screen History.
 
 ## Quick start
 
@@ -77,9 +78,10 @@ Copy `config/finance.example.json` to `config/finance.json` (or run `npm run set
 - `accounts` (bank accounts, credit cards, UPI / cash)
 - `recurringCategories` and `priorities`
 - `nonRecurringCategories` and keyword `subcategories`
+- `budgets` (optional monthly category limits checked directly by the Input Engine)
 - `emailParsers` (regex presets for amount, merchant, account last 4, debit keywords, and OTP/promo ignore keywords)
 
-Set `FINANCE_AGENT_BACKEND` in `.env` to `local`, `openai`, `gemini`, `ollama`, `claude`, or `codex` (with the matching API key if using a hosted model) to enable optional light LLM usage.
+Set `FINANCE_AGENT_BACKEND` in `.env` to `auto` (default), `local`, `claude`, `codex`, `gemini`, `agy`, `openai`, `anthropic`, `gemini-api`, `ollama`, or `custom` to choose how the Input Engine answers questions.
 
 ## Connected ecosystem
 

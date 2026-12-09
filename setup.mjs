@@ -12,7 +12,10 @@ try {
   const currency = (await rl.question('Default currency code [INR]: ')).trim().toUpperCase() || 'INR';
   const timezone = (await rl.question('Timezone [Asia/Kolkata]: ')).trim() || 'Asia/Kolkata';
   const accountsRaw = (await rl.question('Accounts (comma-separated) [Savings Bank *4012, Credit Card *7821, UPI / Cash]: ')).trim();
-  const backend = (await rl.question('Input Engine backend (local / claude / codex / gemini / openai / ollama) [local]: ')).trim().toLowerCase() || 'local';
+  console.log('\nInput Engine: auto picks an API key if you add one, then an installed CLI (claude, codex, gemini, agy), then the local engine.');
+  const backend = (await rl.question('Input Engine backend (auto / local / claude / codex / gemini / agy / openai / anthropic / gemini-api / ollama) [auto]: ')).trim().toLowerCase() || 'auto';
+  const keyName = { openai: 'OPENAI_API_KEY', anthropic: 'ANTHROPIC_API_KEY', 'gemini-api': 'GEMINI_API_KEY' }[backend];
+  const apiKey = keyName ? (await rl.question(`${keyName} (stored only in .env): `)).trim() : '';
 
   const exampleCfg = JSON.parse(fs.readFileSync(path.join(rootDir, 'config', 'finance.example.json'), 'utf8'));
   exampleCfg.currency = currency;
@@ -31,6 +34,7 @@ try {
     `FINANCE_CURRENCY=${currency}`,
     `FINANCE_TIMEZONE=${timezone}`,
     `FINANCE_AGENT_BACKEND=${backend}`,
+    ...(keyName && apiKey ? [`${keyName}=${apiKey}`] : []),
     '',
   ].join('\n');
   fs.writeFileSync(envPath, envContent, 'utf8');

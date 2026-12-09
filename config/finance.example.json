@@ -7,6 +7,14 @@
     "Credit Card *7821",
     "UPI / Cash"
   ],
+  "budgets": {
+    "Food": 8000,
+    "Shopping": 4000,
+    "Travel": 10000,
+    "Health": 3000,
+    "Entertainment": 2000,
+    "Miscellaneous": 1500
+  },
   "recurringCategories": [
     "Housing",
     "Utilities",

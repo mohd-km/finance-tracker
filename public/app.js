@@ -41,7 +41,7 @@ function syncCurrencyChrome() {
   const sym = SYMBOLS[displayCurrency] || '₹';
   const input = $('chat-input');
   if (input) {
-    input.placeholder = `Ask about travel spend, 6-month trends, recurring bills, or type 'add ${sym}450 coffee'...`;
+    input.placeholder = `Ask about travel spend, budgets, or type 'add ${sym}450 coffee'...`;
   }
   const addSym = $('add-currency-sym');
   if (addSym) addSym.textContent = sym.trim();
@@ -561,21 +561,443 @@ $('refresh-btn').addEventListener('click', async () => {
   }
 });
 
+// Unified Input Engine state
+const ie = {
+  messages: [],
+  backendLabel: 'Local engine',
+  replyTo: null,      // { id, role, text }
+  editingId: null,    // user message id
+  attachments: [],    // [{ name, type, size, text?, dataUrl? }]
+  activeJobId: null,
+  clearArmed: false,
+  clearTimer: null,
+  historyOpen: false,
+};
+
+function syncHistoryBottom() {
+  const dock = $('composer-dock');
+  const overlay = $('history-overlay');
+  if (dock && overlay) {
+    overlay.style.bottom = `${dock.offsetHeight}px`;
+  }
+}
+
+function autoResizeInput() {
+  const el = $('chat-input');
+  if (!el) return;
+  el.style.height = 'auto';
+  el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+  syncHistoryBottom();
+}
+
+function formatTick(status) {
+  if (status === 'read') return '<span class="ie-tick ie-tick-read" title="Answered">✓✓</span>';
+  if (status === 'delivered') return '<span class="ie-tick ie-tick-delivered" title="Delivered">✓✓</span>';
+  if (status === 'failed') return '<span class="ie-tick ie-tick-failed" title="Failed">!</span>';
+  return '<span class="ie-tick ie-tick-sent" title="Sent">✓</span>';
+}
+
+function renderMessageHtml(m) {
+  const isUser = m.role === 'user';
+  const failed = m.status === 'failed';
+  const quoteHtml = m.quote
+    ? `<div class="ie-quote-box"><span class="ie-quote-role">${m.quote.role === 'user' ? 'You' : 'Input Engine'}</span>${esc(m.quote.text)}</div>`
+    : '';
+  const filesHtml = (m.attachments && m.attachments.length)
+    ? `<div class="ie-msg-files">${m.attachments.map((f) => (
+      f.dataUrl
+        ? `<span class="ie-msg-file"><img src="${esc(f.dataUrl)}" alt="" /><span>${esc(f.name)}</span></span>`
+        : `<span class="ie-msg-file"><span>${esc(f.name)}</span></span>`
+    )).join('')}</div>`
+    : '';
+  const bodyHtml = m.text ? esc(m.text) : (filesHtml ? '' : '<em>Attachment</em>');
+  const actions = [
+    `<button type="button" class="ie-act-btn" data-ie-reply="${esc(m.id)}">Reply</button>`,
+    ...(isUser ? [`<button type="button" class="ie-act-btn" data-ie-edit="${esc(m.id)}">Edit</button>`] : []),
+    ...(isUser && failed ? [`<button type="button" class="ie-act-btn ie-act-retry" data-ie-retry="${esc(m.id)}">Retry</button>`] : []),
+    ...(isUser && !failed ? [`<button type="button" class="ie-act-btn" data-ie-retry="${esc(m.id)}">Retry</button>`] : []),
+  ].join('');
+  const metaParts = [
+    isUser ? formatTick(m.status) : `<span class="ie-backend-tag">${esc(m.backend || 'local')}</span>`,
+    m.editedAt ? '<span class="ie-edited">edited</span>' : '',
+    `<span class="ie-actions">${actions}</span>`,
+  ].filter(Boolean).join('');
+  const errHtml = failed && m.error ? `<div class="ie-err-note">${esc(m.error)}</div>` : '';
+
+  return `
+    <div class="ie-msg ${isUser ? 'ie-msg-user' : 'ie-msg-assistant'}${failed ? ' is-failed' : ''}" data-ie-msg="${esc(m.id)}">
+      <div class="ie-bubble">${quoteHtml}${filesHtml}${bodyHtml}</div>
+      ${errHtml}
+      <div class="ie-meta">${metaParts}</div>
+    </div>
+  `;
+}
+
+function bindMessageEvents(container) {
+  container.querySelectorAll('[data-ie-reply]').forEach((btn) => {
+    btn.addEventListener('click', () => startReply(btn.getAttribute('data-ie-reply')));
+  });
+  container.querySelectorAll('[data-ie-edit]').forEach((btn) => {
+    btn.addEventListener('click', () => startEdit(btn.getAttribute('data-ie-edit')));
+  });
+  container.querySelectorAll('[data-ie-retry]').forEach((btn) => {
+    btn.addEventListener('click', () => retryMessage(btn.getAttribute('data-ie-retry')));
+  });
+  // Swipe right on any message bubble to quote-reply
+  container.querySelectorAll('[data-ie-msg]').forEach((el) => {
+    let startX = 0;
+    let startY = 0;
+    let swiping = false;
+    el.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button')) return;
+      startX = e.clientX;
+      startY = e.clientY;
+      swiping = true;
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (!swiping) return;
+      const dx = e.clientX - startX;
+      const dy = Math.abs(e.clientY - startY);
+      if (dy > 32) { swiping = false; el.style.transform = ''; return; }
+      if (dx > 8) el.style.transform = `translateX(${Math.min(dx * 0.5, 42)}px)`;
+    });
+    const finish = (e) => {
+      if (!swiping) return;
+      const dx = e.clientX - startX;
+      swiping = false;
+      el.style.transform = '';
+      if (dx > 48) startReply(el.getAttribute('data-ie-msg'));
+    };
+    el.addEventListener('pointerup', finish);
+    el.addEventListener('pointercancel', () => { swiping = false; el.style.transform = ''; });
+  });
+}
+
+function renderInputEngine() {
+  $('ie-backend-badge').textContent = ie.backendLabel;
+  $('history-backend-pill').textContent = ie.backendLabel;
+
+  const count = ie.messages.length;
+  const countEl = $('ie-history-count');
+  countEl.textContent = String(count);
+  countEl.classList.toggle('hidden', count === 0);
+
+  // Compact preview in dock (latest 2 messages)
+  const preview = $('ie-preview');
+  const recent = ie.messages.slice(-2);
+  if (recent.length && !ie.historyOpen) {
+    preview.classList.remove('hidden');
+    preview.innerHTML = recent.map(renderMessageHtml).join('');
+    bindMessageEvents(preview);
+    preview.scrollTop = preview.scrollHeight;
+  } else {
+    preview.classList.add('hidden');
+    preview.innerHTML = '';
+  }
+
+  // Full-screen History thread
+  const histThread = $('history-thread');
+  if (ie.messages.length) {
+    histThread.innerHTML = ie.messages.map(renderMessageHtml).join('');
+    bindMessageEvents(histThread);
+    histThread.scrollTop = histThread.scrollHeight;
+  } else {
+    const sym = SYMBOLS[displayCurrency] || '₹';
+    histThread.innerHTML = `
+      <div class="history-empty">
+        <strong>Start a conversation</strong>
+        Log an expense like "add ${esc(sym)}450 coffee", ask "How much did I spend on travel?", check budgets, or attach a receipt note. Swipe right on any message to quote-reply.
+      </div>
+    `;
+  }
+
+  // Context banner (reply or edit)
+  const banner = $('ie-context-banner');
+  if (ie.editingId) {
+    const msg = ie.messages.find((m) => m.id === ie.editingId);
+    banner.classList.remove('hidden');
+    banner.classList.add('is-edit');
+    $('ie-context-label').textContent = 'Editing message';
+    $('ie-context-snippet').textContent = msg ? msg.text : '';
+    $('ie-send-btn').textContent = 'Update';
+  } else if (ie.replyTo) {
+    banner.classList.remove('hidden');
+    banner.classList.remove('is-edit');
+    $('ie-context-label').textContent = `Replying to ${ie.replyTo.role === 'user' ? 'yourself' : 'Input Engine'}`;
+    $('ie-context-snippet').textContent = ie.replyTo.text;
+    $('ie-send-btn').textContent = 'Send';
+  } else {
+    banner.classList.add('hidden');
+    banner.classList.remove('is-edit');
+    $('ie-send-btn').textContent = 'Send';
+  }
+
+  // Attachment chips
+  const attachRow = $('ie-attach-row');
+  if (ie.attachments.length) {
+    attachRow.classList.remove('hidden');
+    attachRow.innerHTML = ie.attachments.map((f, idx) => `
+      <span class="ie-attach-chip">
+        ${f.dataUrl ? `<img src="${esc(f.dataUrl)}" alt="" />` : `<span class="ie-attach-ext">${esc((f.name.split('.').pop() || 'FILE').toUpperCase().slice(0, 4))}</span>`}
+        <span>${esc(f.name)}</span>
+        <button type="button" class="ie-attach-rm" data-rm-attach="${idx}" aria-label="Remove attachment">×</button>
+      </span>
+    `).join('');
+    attachRow.querySelectorAll('[data-rm-attach]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ie.attachments.splice(Number(btn.getAttribute('data-rm-attach')), 1);
+        renderInputEngine();
+      });
+    });
+  } else {
+    attachRow.classList.add('hidden');
+    attachRow.innerHTML = '';
+  }
+
+  syncHistoryBottom();
+}
+
+function setProgress(text) {
+  const bar = $('ie-progress');
+  if (!text) {
+    bar.classList.add('hidden');
+    return;
+  }
+  $('ie-progress-text').textContent = text;
+  bar.classList.remove('hidden');
+  syncHistoryBottom();
+}
+
+function setHistoryOpen(open) {
+  ie.historyOpen = open;
+  $('history-overlay').classList.toggle('hidden', !open);
+  document.body.classList.toggle('history-open', open);
+  renderInputEngine();
+  if (open) $('chat-input').focus();
+}
+
+function startReply(id) {
+  const m = ie.messages.find((x) => x.id === id);
+  if (!m) return;
+  ie.editingId = null;
+  ie.replyTo = { id: m.id, role: m.role, text: (m.text || m.attachments?.[0]?.name || '').slice(0, 140) };
+  renderInputEngine();
+  $('chat-input').focus();
+}
+
+function startEdit(id) {
+  const m = ie.messages.find((x) => x.id === id && x.role === 'user');
+  if (!m) return;
+  ie.replyTo = null;
+  ie.editingId = m.id;
+  $('chat-input').value = m.text || '';
+  autoResizeInput();
+  renderInputEngine();
+  $('chat-input').focus();
+}
+
+function cancelContext() {
+  ie.replyTo = null;
+  ie.editingId = null;
+  renderInputEngine();
+}
+
+function upsertMessage(msg) {
+  if (!msg) return;
+  const idx = ie.messages.findIndex((m) => m.id === msg.id);
+  if (idx >= 0) ie.messages[idx] = msg;
+  else ie.messages.push(msg);
+}
+
+async function pollJob(jobId) {
+  ie.activeJobId = jobId;
+  setProgress('Received...');
+  for (let i = 0; i < 120; i++) {
+    if (ie.activeJobId !== jobId) return;
+    const data = await api(`/api/input/jobs/${encodeURIComponent(jobId)}?month=${encodeURIComponent(currentMonth)}`);
+    const lastStage = data.job?.stages?.[data.job.stages.length - 1];
+    if (data.message) upsertMessage(data.message);
+    if (data.job?.state === 'running') {
+      setProgress(`${lastStage?.label || 'Working'}...`);
+      renderInputEngine();
+      await new Promise((r) => setTimeout(r, 180));
+      continue;
+    }
+    setProgress('');
+    if (data.reply) {
+      const userIdx = ie.messages.findIndex((m) => m.id === data.message?.id);
+      ie.messages = ie.messages.filter((m) => m.id !== data.reply.id && m.replyFor !== data.message?.id);
+      if (userIdx >= 0) ie.messages.splice(userIdx + 1, 0, data.reply);
+      else ie.messages.push(data.reply);
+    }
+    if (data.view) renderAll(data.view);
+    renderInputEngine();
+    return;
+  }
+  setProgress('');
+}
+
+async function retryMessage(id) {
+  try {
+    const res = await api(`/api/input/messages/${encodeURIComponent(id)}/retry`, {
+      method: 'POST',
+      body: JSON.stringify({ month: currentMonth }),
+    });
+    ie.messages = ie.messages.filter((m) => m.replyFor !== id);
+    upsertMessage(res.message);
+    renderInputEngine();
+    if (res.job?.id) await pollJob(res.job.id);
+  } catch (err) {
+    showToast(err.message || 'Retry failed');
+  }
+}
+
+async function loadInputHistory() {
+  try {
+    const data = await api('/api/input');
+    ie.backendLabel = data.label || 'Local engine';
+    ie.messages = Array.isArray(data.messages) ? data.messages : [];
+    renderInputEngine();
+  } catch {
+    // keep default state
+  }
+}
+
+function addFiles(fileList) {
+  const files = Array.from(fileList || []);
+  for (const file of files) {
+    if (ie.attachments.length >= 4) {
+      showToast('Up to 4 attachments per message');
+      break;
+    }
+    const isImage = file.type.startsWith('image/');
+    const isText = file.type.startsWith('text/') || /\.(txt|csv|md)$/i.test(file.name);
+    if (!isImage && !isText) {
+      showToast(`Unsupported file type: ${file.name}`);
+      continue;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const entry = { name: file.name || (isImage ? 'receipt.png' : 'receipt.txt'), type: file.type || (isImage ? 'image/png' : 'text/plain'), size: file.size || 0 };
+      if (isImage) {
+        if (String(reader.result || '').length > 450_000) {
+          showToast('Image is larger than 450 KB limit');
+          return;
+        }
+        entry.dataUrl = String(reader.result || '');
+      } else {
+        entry.text = String(reader.result || '').slice(0, 20_000);
+      }
+      ie.attachments.push(entry);
+      renderInputEngine();
+    };
+    if (isImage) reader.readAsDataURL(file);
+    else reader.readAsText(file);
+  }
+}
+
+$('ie-history-btn').addEventListener('click', () => setHistoryOpen(!ie.historyOpen));
+$('history-close-btn').addEventListener('click', () => setHistoryOpen(false));
+$('ie-context-cancel').addEventListener('click', cancelContext);
+$('ie-attach-btn').addEventListener('click', () => $('ie-file-input').click());
+$('ie-file-input').addEventListener('change', (e) => {
+  addFiles(e.target.files);
+  e.target.value = '';
+});
+
+$('ie-clear-btn').addEventListener('click', async () => {
+  const btn = $('ie-clear-btn');
+  if (!ie.clearArmed) {
+    ie.clearArmed = true;
+    btn.classList.add('is-armed');
+    btn.textContent = 'Confirm clear?';
+    clearTimeout(ie.clearTimer);
+    ie.clearTimer = setTimeout(() => {
+      ie.clearArmed = false;
+      btn.classList.remove('is-armed');
+      btn.textContent = 'Clear';
+    }, 3500);
+    return;
+  }
+  clearTimeout(ie.clearTimer);
+  ie.clearArmed = false;
+  btn.classList.remove('is-armed');
+  btn.textContent = 'Clear';
+  await api(`/api/input?month=${encodeURIComponent(currentMonth)}`, { method: 'DELETE' });
+  ie.messages = [];
+  ie.replyTo = null;
+  ie.editingId = null;
+  ie.activeJobId = null;
+  setProgress('');
+  renderInputEngine();
+  showToast('Conversation cleared');
+});
+
+$('chat-input').addEventListener('input', autoResizeInput);
+$('chat-input').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    $('chat-form').requestSubmit();
+  }
+});
+$('chat-input').addEventListener('paste', (e) => {
+  const items = e.clipboardData?.items;
+  if (!items) return;
+  const files = [];
+  for (const item of items) {
+    if (item.kind === 'file') {
+      const f = item.getAsFile();
+      if (f) files.push(f);
+    }
+  }
+  if (files.length) addFiles(files);
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && ie.historyOpen) setHistoryOpen(false);
+});
+
+if (typeof ResizeObserver !== 'undefined') {
+  new ResizeObserver(syncHistoryBottom).observe($('composer-dock'));
+}
+
 $('chat-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const q = $('chat-input').value.trim();
-  if (!q) return;
+  if (!q && !ie.attachments.length) return;
+  const editingId = ie.editingId;
+  const replyTo = ie.replyTo?.id || null;
+  const attachments = [...ie.attachments];
+
   $('chat-input').value = '';
-  const thread = $('chat-thread');
-  thread.classList.remove('hidden');
-  thread.innerHTML += `<div class="chat-msg chat-user">${esc(q)}</div>`;
-  const res = await api('/api/finance/chat', {
-    method: 'POST',
-    body: JSON.stringify({ question: q, month: currentMonth, currency: displayCurrency }),
-  });
-  thread.innerHTML += `<div class="chat-msg chat-bot">${esc(res.reply)}</div>`;
-  thread.scrollTop = thread.scrollHeight;
-  if (res.view) renderAll(res.view);
+  ie.replyTo = null;
+  ie.editingId = null;
+  ie.attachments = [];
+  autoResizeInput();
+  renderInputEngine();
+
+  try {
+    let res;
+    if (editingId) {
+      res = await api(`/api/input/messages/${encodeURIComponent(editingId)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ text: q, month: currentMonth, currency: displayCurrency }),
+      });
+      ie.messages = ie.messages.filter((m) => m.replyFor !== editingId);
+    } else {
+      res = await api('/api/input/messages', {
+        method: 'POST',
+        body: JSON.stringify({ text: q, replyTo, attachments, month: currentMonth, currency: displayCurrency }),
+      });
+    }
+    if (res.label) ie.backendLabel = res.label;
+    upsertMessage(res.message);
+    renderInputEngine();
+    if (res.job?.id) await pollJob(res.job.id);
+  } catch (err) {
+    showToast(err.message || 'Could not send message');
+  }
 });
 
 loadMonth();
+loadInputHistory();
