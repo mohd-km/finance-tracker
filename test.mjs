@@ -112,7 +112,7 @@ test('month view computes 6-month history and daily non-recurring spend in INR',
 });
 
 test('HTTP server serves INR ledger, refresh, item CRUD (add/edit/delete), and pluggable Input Engine chat', async () => {
-  const server = createServer({ demo: true });
+  const server = createServer({ demo: true, provider: { kind: 'local-deterministic', label: 'Local deterministic', answer: null } });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
   const base = `http://127.0.0.1:${port}`;
