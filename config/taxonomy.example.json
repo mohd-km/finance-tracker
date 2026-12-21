@@ -1,20 +1,20 @@
 {
-  "_about": "Canonical single source of truth for personal finance classification, 9-category taxonomy, P2P UPI cab heuristic with repeat-payee guard, multi-category cart priority, refund targeting, and selective account scoping.",
-  "version": 2,
+  "_about": "User-configurable starter taxonomy for personal finance classification. Copy to config/taxonomy.json and customize categories, subcategories, tags, merchant keywords, optional customRules, and browser enrichment portals.",
+  "version": 3,
   "account_scope": {
-    "tracked_accounts": ["4012", "7821", "upi"],
+    "tracked_accounts": [],
     "excluded_accounts": ["9901"],
     "excluded_source_patterns": ["9901", "shared card", "family card"],
     "skip_counterparty_patterns": ["pay later repayment", "credit card bill payment"],
     "selective_account_scope": {
       "allowed_categories": ["food", "shopping", "travel"],
       "allowed_merchants": {
-        "food": ["swiggy", "zomato", "eatclub"],
+        "food": ["swiggy", "zomato", "doordash", "ubereats", "deliveroo"],
         "shopping": [
           "blinkit", "zepto", "instamart", "swiggy instamart",
-          "flipkart minutes", "flipkart", "amazon", "amazon now"
+          "instacart", "flipkart", "amazon", "target", "walmart"
         ],
-        "travel": ["rapido", "uber", "ola"]
+        "travel": ["rapido", "uber", "ola", "lyft"]
       }
     }
   },
@@ -24,29 +24,7 @@
     "mixed_aggregate_resolves_to": "personal",
     "family_keywords": ["family", "household", "parents", "sibling"]
   },
-  "p2p_heuristic": {
-    "min_cab_amount_inr": 45,
-    "max_cab_amount_inr": 600,
-    "under_min_category": "food",
-    "under_min_subcategory": "offline",
-    "repeat_payee_min_count": 3,
-    "repeat_payee_window_days": 7,
-    "repeat_payee_category": "food",
-    "repeat_payee_subcategory": "offline",
-    "cab_category": "travel",
-    "cab_subcategory": "cab",
-    "over_threshold_category": "transfer",
-    "over_threshold_subcategory": "unclassified",
-    "exclude_counterparty_patterns": [],
-    "food_keywords": [
-      "swiggy", "zomato", "eatclub", "dominos", "mcdonald", "kfc",
-      "starbucks", "cafe", "coffee", "bakery", "bakes", "restaurant",
-      "bistro", "foods", "darshini", "biryani", "tea", "juice",
-      "sweets", "udupi", "grill", "kitchen", "mess", "canteen",
-      "dhaba", "tiffin", "snacks", "chats", "ice cream", "pizza",
-      "burger", "fruits"
-    ]
-  },
+  "customRules": [],
   "variable_digital_patterns": [
     "google cloud",
     "googlecloud",
@@ -73,7 +51,47 @@
     "subscriptions",
     "insurance"
   ],
+  "browser_enrichment": {
+    "enabled": false,
+    "bridge_url": "http://127.0.0.1:4325",
+    "max_days_window": 4,
+    "amount_tolerance": 2,
+    "portals": {
+      "amazon": {
+        "merchants": ["amazon", "amzn"],
+        "default_category": "shopping",
+        "default_subcategory": "general"
+      },
+      "swiggy": {
+        "merchants": ["swiggy", "instamart"],
+        "default_category": "food",
+        "default_subcategory": "online"
+      },
+      "uber": {
+        "merchants": ["uber"],
+        "default_category": "travel",
+        "default_subcategory": "cab"
+      },
+      "rapido": {
+        "merchants": ["rapido"],
+        "default_category": "travel",
+        "default_subcategory": "cab"
+      },
+      "flipkart": {
+        "merchants": ["flipkart"],
+        "default_category": "shopping",
+        "default_subcategory": "general"
+      },
+      "doordash": {
+        "merchants": ["doordash"],
+        "default_category": "food",
+        "default_subcategory": "online"
+      }
+    }
+  },
   "non_recurring": {
+    "default_category": "transfer",
+    "default_subcategory": "unclassified",
     "order": [
       "digital",
       "shopping",
@@ -121,14 +139,15 @@
       ],
       "shopping": [
         "blinkit", "zepto", "instamart", "swiggy instamart", "bigbasket", "dunzo",
-        "flipkart minutes", "amazon now", "amazon", "flipkart", "myntra", "nykaa",
-        "ajio", "ikea", "uniqlo", "decathlon", "croma", "reliance digital",
+        "instacart", "flipkart", "amazon", "myntra", "nykaa", "ajio",
+        "ikea", "uniqlo", "decathlon", "croma", "target", "walmart",
         "supermarket", "groceries", "grocery", "mart", "store", "mall"
       ],
       "food": [
         "swiggy", "zomato", "eatclub", "deliveroo", "doordash", "ubereats",
         "cafe", "coffee", "bakery", "restaurant", "dining", "lunch", "dinner",
-        "pizza", "bistro", "starbucks", "kitchen", "sweets", "biryani", "tiffin"
+        "pizza", "bistro", "starbucks", "kitchen", "sweets", "biryani", "tiffin",
+        "tea", "juice", "snacks", "burger", "canteen"
       ],
       "travel": [
         "uber", "ola", "rapido", "namma yatri", "lyft", "taxi", "cab", "auto",
@@ -139,7 +158,7 @@
         "hotel", "marriott", "hilton", "airbnb", "stay", "resort", "oyo", "treebo", "booking.com"
       ],
       "health": [
-        "pharmacy", "apollo", "1mg", "medplus", "netmeds", "pharmeasy",
+        "pharmacy", "apollo", "1mg", "medplus", "netmeds", "pharmeasy", "cvs", "walgreens",
         "clinic", "doctor", "dental", "dentist", "hospital", "lab", "diagnostic",
         "medicine", "physio", "salon", "barber", "haircut", "grooming"
       ],
@@ -194,8 +213,8 @@
         {
           "label": "groceries",
           "keywords": [
-            "instamart", "blinkit", "zepto", "bigbasket", "dunzo", "flipkart minutes",
-            "amazon now", "minutes", "milk", "dairy", "curd", "paneer", "bread", "eggs",
+            "instamart", "blinkit", "zepto", "bigbasket", "dunzo", "instacart",
+            "milk", "dairy", "curd", "paneer", "bread", "eggs",
             "butter", "cheese", "fruits", "fruit", "vegetable", "vegetables", "onion",
             "tomato", "potato", "rice", "atta", "flour", "dal", "oil", "sugar", "salt",
             "masala", "spice", "biscuit", "chips", "snacks", "chocolate", "noodles",
@@ -253,8 +272,8 @@
           "label": "medical",
           "keywords": [
             "apollo", "1mg", "medplus", "netmeds", "pharmeasy", "pharma", "pharmacy",
-            "clinic", "hospital", "doctor", "lab", "diagnostic", "dental", "dentist",
-            "physio", "medical", "health", "medicine"
+            "cvs", "walgreens", "clinic", "hospital", "doctor", "lab", "diagnostic",
+            "dental", "dentist", "physio", "medical", "health", "medicine"
           ],
           "fallback": true
         }
@@ -272,13 +291,13 @@
     },
     "refund_category_rules": [
       { "category": "digital", "subcategory": "", "keywords": ["google", "google play", "google cloud", "vercel", "openai", "anthropic"] },
-      { "category": "food", "subcategory": "online", "keywords": ["swiggy", "zomato", "eatclub"] },
-      { "category": "travel", "subcategory": "cab", "keywords": ["uber", "ola", "rapido"] },
-      { "category": "travel", "subcategory": "train", "keywords": ["irctc"] },
-      { "category": "travel", "subcategory": "flight", "keywords": ["indigo", "air india", "akasa", "makemytrip", "cleartrip"] },
-      { "category": "travel", "subcategory": "bus", "keywords": ["redbus", "abhibus"] },
-      { "category": "travel", "subcategory": "hotel", "keywords": ["airbnb", "agoda", "booking.com", "oyo"] },
-      { "category": "health", "subcategory": "medical", "keywords": ["apollo", "1mg", "medplus", "hospital", "clinic"] },
+      { "category": "food", "subcategory": "online", "keywords": ["swiggy", "zomato", "doordash", "ubereats"] },
+      { "category": "travel", "subcategory": "cab", "keywords": ["uber", "ola", "rapido", "lyft"] },
+      { "category": "travel", "subcategory": "train", "keywords": ["irctc", "amtrak", "eurostar"] },
+      { "category": "travel", "subcategory": "flight", "keywords": ["indigo", "air india", "delta", "united", "makemytrip", "cleartrip"] },
+      { "category": "travel", "subcategory": "bus", "keywords": ["redbus", "abhibus", "flixbus"] },
+      { "category": "travel", "subcategory": "hotel", "keywords": ["airbnb", "agoda", "booking.com", "marriott", "hilton"] },
+      { "category": "health", "subcategory": "medical", "keywords": ["apollo", "1mg", "pharmacy", "hospital", "clinic"] },
       { "category": "shopping", "subcategory": "general", "fallback": true }
     ]
   },

@@ -4,14 +4,17 @@ import {
   appendTransactionsJsonl,
   classifyExpense,
   classifySubcategory,
+  getDefaultCategory,
   loadTaxonomy,
   mapCanonicalNonRecurring,
   merchantCacheKey,
   normalizeTag,
   parseBankEmail,
   parseCsvExpenses,
+  resolveTaxonomyPath,
 } from './classifier.mjs';
 import { enrichTransactions } from './enrichment.mjs';
+import { enrichWithBrowserAgent } from './browser-enricher.mjs';
 
 const CURRENCY_META = {
   INR: { symbol: '₹', locale: 'en-IN' },
@@ -65,7 +68,7 @@ export class FinanceStore {
     this.configPath = fs.existsSync(path.join(rootDir, 'config', 'finance.json'))
       ? path.join(rootDir, 'config', 'finance.json')
       : path.join(rootDir, 'config', 'finance.example.json');
-    this.taxonomyPath = path.join(rootDir, 'config', 'taxonomy.json');
+    this.taxonomyPath = resolveTaxonomyPath(rootDir);
     this.sampleLedgerPath = path.join(rootDir, 'data', 'sample-ledger.json');
     this.sampleEmailsPath = path.join(rootDir, 'data', 'sample-emails.json');
     this.ledgerPath = path.join(rootDir, 'data', 'ledger.json');
@@ -162,13 +165,17 @@ export class FinanceStore {
     );
     const safeNonRecurringTotal = Math.max(0, nonRecurringTotal);
 
-    // Canonical 9-category grouping with subcategories
+    // User-configurable category grouping with subcategories
+    const defaultCat = getDefaultCategory(this.taxonomy);
     const catMap = new Map();
     for (const spec of this.nonRecurringSpecs) {
       catMap.set(spec.key, { key: spec.key, label: spec.label, total: 0, count: 0, items: [], subcategories: {} });
     }
     for (const tx of monthTx) {
-      const catKey = catMap.has(tx.category) ? tx.category : 'transfer';
+      const catKey = catMap.has(tx.category) ? tx.category : defaultCat;
+      if (!catMap.has(catKey)) {
+        catMap.set(catKey, { key: catKey, label: catKey.charAt(0).toUpperCase() + catKey.slice(1), total: 0, count: 0, items: [], subcategories: {} });
+      }
       const bucket = catMap.get(catKey);
       const signedAmt = tx.direction === 'refund' ? -Number(tx.amount || 0) : Number(tx.amount || 0);
       bucket.total = Math.max(0, Math.round((bucket.total + signedAmt) * 100) / 100);
@@ -374,6 +381,20 @@ export class FinanceStore {
       emails = JSON.parse(fs.readFileSync(this.sampleEmailsPath, 'utf8'));
     }
     return this.ingestEmails(emails);
+  }
+
+  async enrichWithBrowser({ adapter = null, llmFallback = null, maxDays, amountTolerance } = {}) {
+    const res = await enrichWithBrowserAgent(this.state.transactions, {
+      adapter,
+      taxonomy: this.taxonomy,
+      maxDays,
+      amountTolerance,
+      llmFallback,
+    });
+    if (res.changes.length > 0 || res.llmChanges.length > 0) {
+      this._persist();
+    }
+    return res;
   }
 
   importCsv(csvText) {

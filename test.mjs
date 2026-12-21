@@ -21,13 +21,20 @@ import {
   enrichTransactions,
   matchReceiptToTx,
 } from './src/enrichment.mjs';
+import {
+  createBrowserBridgeAdapter,
+  createMockPortalAdapter,
+  detectBrowserPortal,
+  enrichWithBrowserAgent,
+  matchPortalOrderToTx,
+} from './src/browser-enricher.mjs';
 import { FinanceStore, monthlyEquivalent } from './src/store.mjs';
 import { createProvider } from './src/agent-provider.mjs';
 import { parseExpenseCommand, parseReceiptText } from './src/input-engine.mjs';
 import { createServer } from './server.mjs';
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
-const taxonomy = loadTaxonomy(path.join(rootDir, 'config', 'taxonomy.json'));
+const taxonomy = loadTaxonomy(path.join(rootDir, 'config', 'taxonomy.example.json'));
 
 test('billing cycle normalization converts monthly, quarterly, and yearly accurately', () => {
   assert.equal(monthlyEquivalent(1200, 'monthly'), 1200);
@@ -35,21 +42,50 @@ test('billing cycle normalization converts monthly, quarterly, and yearly accura
   assert.equal(monthlyEquivalent(18000, 'yearly'), 1500);
 });
 
-test('canonical 9-category taxonomy loads with standard subcategories and zero LLM calls', () => {
+test('user-configurable starter taxonomy loads categories, subcategories, and supports arbitrary custom taxonomies', () => {
   const store = new FinanceStore(rootDir, { demo: true });
   assert.equal(store.config.currency, 'INR');
   assert.equal(store.config.locale, 'en-IN');
 
-  const catKeys = store.nonRecurringSpecs.map((c) => c.key);
-  assert.deepEqual(catKeys, [
-    'digital', 'shopping', 'food', 'travel', 'health', 'house', 'education', 'entertainment', 'transfer',
-  ]);
+  assert.ok(Array.isArray(store.nonRecurringSpecs) && store.nonRecurringSpecs.length > 0);
+  assert.deepEqual(taxonomy.customRules, []);
 
-  const travelSubs = store.nonRecurringSpecs.find((c) => c.key === 'travel').subcategories.map((s) => s.key);
-  assert.deepEqual(travelSubs, ['cab', 'train', 'bus', 'flight', 'hotel']);
-
-  const shopSubs = store.nonRecurringSpecs.find((c) => c.key === 'shopping').subcategories.map((s) => s.key);
-  assert.deepEqual(shopSubs, ['electronics', 'toiletries', 'apparel', 'groceries', 'general']);
+  // Custom user taxonomy with completely different categories (proves zero hardcoded category count)
+  const customTax = {
+    tags: { allowed: ['solo', 'shared'], default: 'solo' },
+    non_recurring: {
+      default_category: 'misc',
+      default_subcategory: 'uncategorized',
+      order: ['essentials', 'lifestyle', 'misc'],
+      labels: { essentials: 'Essentials', lifestyle: 'Lifestyle', misc: 'Misc' },
+      standard_subcategories: {
+        essentials: ['grocer', 'transit'],
+        lifestyle: ['dining', 'gear'],
+        misc: ['uncategorized'],
+      },
+      category_keywords: {
+        essentials: ['trader joes', 'metro'],
+        lifestyle: ['blue bottle', 'patagonia'],
+      },
+      subcategory_rules: {
+        essentials: [
+          { label: 'grocer', keywords: ['trader joes'] },
+          { label: 'transit', fallback: true },
+        ],
+        lifestyle: [
+          { label: 'dining', keywords: ['blue bottle'] },
+          { label: 'gear', fallback: true },
+        ],
+      },
+    },
+  };
+  const customHit = classifyTransaction(
+    { id: 'c1', date: '2026-12-05', amount: 18, counterparty: 'Trader Joes Market', direction: 'debit' },
+    { tax: customTax }
+  );
+  assert.equal(customHit.category, 'essentials');
+  assert.equal(customHit.subcategory, 'grocer');
+  assert.equal(customHit.tag, 'solo');
 
   const flight = classifyExpense('IndiGo Airlines Ticket', store.config, {}, '', taxonomy);
   assert.equal(flight.category, 'travel');
@@ -60,16 +96,9 @@ test('canonical 9-category taxonomy loads with standard subcategories and zero L
   assert.equal(salon.category, 'health');
   assert.equal(salon.subcategory, 'salon');
 
-  const medical = classifyExpense('Apollo Pharmacy Clinic', store.config, {}, '', taxonomy);
-  assert.equal(medical.category, 'health');
-  assert.equal(medical.subcategory, 'medical');
-
   const foodOnline = classifyExpense('Swiggy Food Delivery', store.config, {}, '', taxonomy);
   assert.equal(foodOnline.category, 'food');
   assert.equal(foodOnline.subcategory, 'online');
-
-  const gcp = classifyExpense('Google Cloud API Usage', store.config, {}, '', taxonomy);
-  assert.equal(gcp.category, 'digital');
 
   const cached = classifyExpense('Custom Local Roaster', store.config, {
     'custom local roaster': { category: 'food', subcategory: 'offline' },
@@ -79,75 +108,93 @@ test('canonical 9-category taxonomy loads with standard subcategories and zero L
   assert.equal(cached.method, 'merchant-cache');
 });
 
-test('P2P UPI cab heuristic band (45-600 INR), under-min, over-max, food guard, and repeat-payee guard (>=3x in 7d)', () => {
-  // Under ₹45 -> food / offline
-  const underMin = classifyTransaction(
-    { id: 'p0', date: '2026-12-05', amount: 30, counterparty: 'Ramesh Kumar', direction: 'debit' },
-    { tax: taxonomy }
-  );
-  assert.equal(underMin.category, 'food');
-  assert.equal(underMin.subcategory, 'offline');
-  assert.equal(underMin.method, 'p2p-under-min');
+test('zero hardcoded amount heuristics by default; optional user-defined customRules fire only when configured', () => {
+  // With default starter taxonomy (customRules: []), unknown payees at ANY amount fall back cleanly to default category
+  for (const amt of [25, 180, 500, 600, 1200]) {
+    const res = classifyTransaction(
+      { id: `def-${amt}`, date: '2026-12-05', amount: amt, counterparty: 'Alex Morgan', direction: 'debit' },
+      { tax: taxonomy }
+    );
+    assert.equal(res.category, 'transfer');
+    assert.equal(res.subcategory, 'unclassified');
+    assert.equal(res.method, 'default-fallback');
+  }
 
-  // ₹45..₹600 single/occasional payee -> travel / cab
-  const cabLow = classifyTransaction(
-    { id: 'p1', date: '2026-12-05', amount: 45, counterparty: 'Ramesh Kumar', direction: 'debit' },
-    { tax: taxonomy }
-  );
-  assert.equal(cabLow.category, 'travel');
-  assert.equal(cabLow.subcategory, 'cab');
-  assert.equal(cabLow.method, 'p2p-cab-heuristic');
+  // When a user explicitly configures customRules in their taxonomy, rules fire in order
+  const taxWithCustomRules = {
+    ...taxonomy,
+    customRules: [
+      {
+        id: 'frequent-local-payee',
+        match: { minRepeatCount: 3, repeatWindowDays: 7, maxAmount: 250 },
+        assign: { category: 'food', subcategory: 'offline' },
+      },
+      {
+        id: 'small-coffee-band',
+        match: { ltAmount: 10 },
+        assign: { category: 'food', subcategory: 'offline' },
+      },
+      {
+        id: 'commute-band',
+        match: { minAmount: 10, maxAmount: 80, excludeKeywords: ['rent', 'loan'] },
+        assign: { category: 'travel', subcategory: 'cab' },
+      },
+    ],
+  };
 
-  const cabHigh = classifyTransaction(
-    { id: 'p2', date: '2026-12-05', amount: 600, counterparty: 'Suresh Babu', direction: 'debit' },
-    { tax: taxonomy }
+  // Under 10 -> small-coffee-band
+  const small = classifyTransaction(
+    { id: 'cr1', date: '2026-12-05', amount: 6, counterparty: 'Local Vendor', direction: 'debit' },
+    { tax: taxWithCustomRules }
   );
-  assert.equal(cabHigh.category, 'travel');
-  assert.equal(cabHigh.subcategory, 'cab');
+  assert.equal(small.category, 'food');
+  assert.equal(small.subcategory, 'offline');
+  assert.equal(small.method, 'custom-rule:small-coffee-band');
 
-  // > ₹600 -> transfer / unclassified
-  const overMax = classifyTransaction(
-    { id: 'p3', date: '2026-12-05', amount: 601, counterparty: 'Suresh Babu', direction: 'debit' },
-    { tax: taxonomy }
+  // 10..80 -> commute-band
+  const commute = classifyTransaction(
+    { id: 'cr2', date: '2026-12-05', amount: 35, counterparty: 'Sam Driver', direction: 'debit' },
+    { tax: taxWithCustomRules }
   );
-  assert.equal(overMax.category, 'transfer');
-  assert.equal(overMax.subcategory, 'unclassified');
+  assert.equal(commute.category, 'travel');
+  assert.equal(commute.subcategory, 'cab');
+  assert.equal(commute.method, 'custom-rule:commute-band');
 
-  // Food keyword guard overrides P2P cab band
-  const foodGuard = classifyTransaction(
-    { id: 'p4', date: '2026-12-05', amount: 180, counterparty: 'Malabar Sweets', direction: 'debit' },
-    { tax: taxonomy }
+  // Excluded keyword skips commute-band -> falls through to default
+  const excludedKw = classifyTransaction(
+    { id: 'cr3', date: '2026-12-05', amount: 35, counterparty: 'Shared Rent Split', direction: 'debit' },
+    { tax: taxWithCustomRules }
   );
-  assert.equal(foodGuard.category, 'food');
-  assert.equal(foodGuard.subcategory, 'offline');
+  assert.equal(excludedKw.category, 'transfer');
+  assert.equal(excludedKw.method, 'default-fallback');
 
-  // Repeat-payee guard: >= 3 payments to same individual within 7 days -> food / offline
+  // Repeat-payee rule (>=3x in 7 days) takes priority over commute-band
   const recentHistory = [
-    { id: 'rp1', date: '2026-12-01', amount: 120, counterparty: 'Anil Sharma', direction: 'debit' },
-    { id: 'rp2', date: '2026-12-03', amount: 140, counterparty: 'Anil Sharma', direction: 'debit' },
+    { id: 'rp1', date: '2026-12-01', amount: 40, counterparty: 'Corner Counter', direction: 'debit' },
+    { id: 'rp2', date: '2026-12-03', amount: 45, counterparty: 'Corner Counter', direction: 'debit' },
   ];
-  const repeatPayee = classifyTransaction(
-    { id: 'rp3', date: '2026-12-05', amount: 130, counterparty: 'Anil Sharma', direction: 'debit' },
-    { tax: taxonomy, history: recentHistory }
+  const repeatHit = classifyTransaction(
+    { id: 'rp3', date: '2026-12-05', amount: 42, counterparty: 'Corner Counter', direction: 'debit' },
+    { tax: taxWithCustomRules, history: recentHistory }
   );
-  assert.equal(repeatPayee.category, 'food');
-  assert.equal(repeatPayee.subcategory, 'offline');
-  assert.equal(repeatPayee.method, 'p2p-repeat-payee-guard');
+  assert.equal(repeatHit.category, 'food');
+  assert.equal(repeatHit.subcategory, 'offline');
+  assert.equal(repeatHit.method, 'custom-rule:frequent-local-payee');
 
-  // Outside 7-day window does not trigger repeat-payee guard
+  // Outside 7-day window does not trigger repeat-payee rule, falls through to commute-band
   const oldHistory = [
-    { id: 'old1', date: '2026-11-10', amount: 120, counterparty: 'Anil Sharma', direction: 'debit' },
-    { id: 'old2', date: '2026-11-12', amount: 140, counterparty: 'Anil Sharma', direction: 'debit' },
+    { id: 'old1', date: '2026-11-10', amount: 40, counterparty: 'Corner Counter', direction: 'debit' },
+    { id: 'old2', date: '2026-11-12', amount: 45, counterparty: 'Corner Counter', direction: 'debit' },
   ];
   const notRepeat = classifyTransaction(
-    { id: 'rp4', date: '2026-12-05', amount: 130, counterparty: 'Anil Sharma', direction: 'debit' },
-    { tax: taxonomy, history: oldHistory }
+    { id: 'rp4', date: '2026-12-05', amount: 42, counterparty: 'Corner Counter', direction: 'debit' },
+    { tax: taxWithCustomRules, history: oldHistory }
   );
   assert.equal(notRepeat.category, 'travel');
-  assert.equal(notRepeat.subcategory, 'cab');
+  assert.equal(notRepeat.method, 'custom-rule:commute-band');
 });
 
-test('multi-category cart priority obeys electronics > toiletries > apparel > groceries > general', () => {
+test('multi-category cart priority obeys configured shopping subcategory order', () => {
   assert.deepEqual(
     classifyCartItems(['Wipro Smart Plug', 'Amul Milk', 'Nykaa Sunscreen'], 'shopping', 'groceries', taxonomy),
     { category: 'shopping', subcategory: 'electronics' }
@@ -171,7 +218,6 @@ test('multi-category cart priority obeys electronics > toiletries > apparel > gr
 });
 
 test('selective account scoping, refund target rules, and strict personal/family tag resolution', () => {
-  // Selective shared card *9901 allows food/shopping/travel merchants, excludes other categories/credits
   const allowedShared = classifyTransaction(
     { id: 's1', account: 'Shared Card *9901', amount: 420, counterparty: 'Zepto', direction: 'debit' },
     { tax: taxonomy }
@@ -187,7 +233,6 @@ test('selective account scoping, refund target rules, and strict personal/family
   assert.equal(excludedShared.skip, true);
   assert.equal(excludedShared.skip_reason, 'excluded_account');
 
-  // Refund target rules
   const playRefund = classifyTransaction(
     { id: 'ref1', account: 'Savings Bank *4012', amount: 1899, counterparty: 'Google Play Refund', direction: 'refund' },
     { tax: taxonomy }
@@ -203,7 +248,6 @@ test('selective account scoping, refund target rules, and strict personal/family
   assert.equal(amzRefund.category, 'shopping');
   assert.equal(amzRefund.subcategory, 'general');
 
-  // Strict tag aggregation
   assert.equal(resolveAggregateTag(true, true), 'personal');
   assert.equal(resolveAggregateTag(false, true), 'family');
   assert.equal(resolveAggregateTag(true, false), 'personal');
@@ -219,7 +263,6 @@ test('ledger lock and safe concurrent merge preserves concurrent rows, manual ed
     ];
     fs.writeFileSync(ledgerFile, `${initial.map((r) => JSON.stringify(r)).join('\n')}\n`, 'utf8');
 
-    // Simulate concurrent writer appending a row before merge
     fs.appendFileSync(ledgerFile, `${JSON.stringify({ id: 'tx-conc', messageId: 'm-conc', date: '2026-12-06', merchant: 'Uber', amount: 220 })}\n`, 'utf8');
 
     const res = mergeLedgerUpdates({
@@ -245,7 +288,6 @@ test('ledger lock and safe concurrent merge preserves concurrent rows, manual ed
     assert.equal(byId['tx-conc'].merchant, 'Uber');
     assert.equal(byId['tx-new'].merchant, 'Blinkit');
 
-    // Deduplication keeps latest enriched record
     const deduped = deduplicateTransactions([
       { id: 'd1', amount: 100, subcategory: 'groceries' },
       { id: 'd1', amount: 100, subcategory: 'electronics' },
@@ -257,12 +299,12 @@ test('ledger lock and safe concurrent merge preserves concurrent rows, manual ed
   }
 });
 
-test('zero-token email receipt and ride-invoice enrichment upgrades Swiggy, Amazon, Google Play, Vercel, and Uber/Rapido', () => {
+test('Tier 2 zero-token email receipt and ride-invoice cross-check upgrades Swiggy, Amazon, Google Play, Vercel, and Uber/Rapido', () => {
   const txs = [
     { id: 'e1', date: '2026-12-07', merchant: 'Swiggy', amount: 682, category: 'food', subcategory: 'online' },
     { id: 'e2', date: '2026-12-06', merchant: 'Amazon', amount: 1499, category: 'shopping', subcategory: 'general' },
     { id: 'e3', date: '2026-12-05', merchant: 'Google Play', amount: 1899, category: 'digital', subcategory: '' },
-    { id: 'e4', date: '2026-12-04', merchant: 'Vercel', amount: 2240, category: 'digital', subcategory: '' },
+    { id: 'e4', date: '2026-12-04', merchant: 'Vercel', amount: 20, category: 'digital', subcategory: '' },
     { id: 'e5', date: '2026-12-02', merchant: 'Uber', amount: 680, category: 'travel', subcategory: 'cab' },
     { id: 'e6', date: '2026-12-03', merchant: 'Rapido', amount: 85, category: 'travel', subcategory: 'cab' },
   ];
@@ -270,7 +312,7 @@ test('zero-token email receipt and ride-invoice enrichment upgrades Swiggy, Amaz
     { id: 'r1', date: '2026-12-07', sender: 'noreply@instamart.in', subject: 'Swiggy Instamart order: Wipro Smart Plug + Milk', snippet: 'Grand Total Rs. 682' },
     { id: 'r2', date: '2026-12-06', sender: 'auto-confirm@amazon.in', subject: 'Your Amazon.in order of "Anker USB-C Charger" has been dispatched', snippet: 'Order Total INR 1,499.00' },
     { id: 'r3', date: '2026-12-05', sender: 'googleplay-noreply@google.com', subject: 'Google Play Refund Receipt', snippet: 'Your prorated refund of Rs. 1,899 has been processed.' },
-    { id: 'r4', date: '2026-12-04', sender: 'billing@vercel.com', subject: 'Vercel Pro Plan monthly invoice', snippet: 'Paid Rs. 2,240 for Pro subscription.' },
+    { id: 'r4', date: '2026-12-04', sender: 'billing@vercel.com', subject: 'Vercel Pro Plan monthly invoice', snippet: 'Paid $20 for Pro subscription.' },
     { id: 'r5', date: '2026-12-02', sender: 'uber.india@uber.com', subject: 'Your Uber Go trip receipt', snippet: 'Total ₹680. Trip from Indiranagar to Airport.' },
     { id: 'r6', date: '2026-12-03', sender: 'receipts@rapido.bike', subject: 'Rapido Auto invoice', snippet: 'Fare Rs. 85. Trip from Metro Station to Office Park.' },
   ];
@@ -279,7 +321,7 @@ test('zero-token email receipt and ride-invoice enrichment upgrades Swiggy, Amaz
   assert.equal(detectEnrichmentPlatform(txs[4], taxonomy), 'uber');
   assert.equal(detectEnrichmentPlatform(txs[5], taxonomy), 'rapido');
 
-  // Amazon shared-account safety rejects mismatched amount
+  // Shared-account safety rejects mismatched amount
   assert.equal(matchReceiptToTx({ id: 'mismatch', date: '2026-12-06', merchant: 'Amazon', amount: 999 }, 'amazon', receipts, taxonomy), null);
 
   const { changes } = enrichTransactions(txs, receipts, taxonomy);
@@ -296,7 +338,84 @@ test('zero-token email receipt and ride-invoice enrichment upgrades Swiggy, Amaz
   assert.match(txs[5].item, /Metro Station -> Office Park/);
 });
 
-test('email parser extracts INR debits, ignores OTPs, matches recurring bills, enriches receipts, and dedupes by messageId', () => {
+test('Tier 3 browser-agent order-history enrichment + optional light-LLM fallback enriches unitemized charges from portal fixtures', async () => {
+  const txs = [
+    { id: 'b1', date: '2026-12-08', merchant: 'Amazon', amount: 2499, category: 'shopping', subcategory: 'general' },
+    { id: 'b2', date: '2026-12-08', merchant: 'Uber', amount: 340, category: 'travel', subcategory: 'cab' },
+    { id: 'b3', date: '2026-12-07', merchant: 'Swiggy', amount: 520, category: 'food', subcategory: 'online' },
+    { id: 'b4', date: '2026-12-07', merchant: 'Kestrel Precision Lab', amount: 1850, category: 'transfer', subcategory: 'unclassified', classificationMethod: 'default-fallback' },
+  ];
+
+  assert.equal(detectBrowserPortal(txs[0], taxonomy), 'amazon');
+  assert.equal(detectBrowserPortal(txs[1], taxonomy), 'uber');
+  assert.equal(detectBrowserPortal(txs[3], taxonomy), null);
+
+  const mockAdapter = createMockPortalAdapter({
+    amazon: [
+      { orderId: 'AMZ-901', date: '2026-12-08', total: 2499, items: ['Anker USB-C Hub', 'AA Batteries'], merchant: 'Amazon' },
+    ],
+    uber: [
+      { orderId: 'UBR-442', date: '2026-12-08', total: 340, route: 'Downtown Station -> Tech Park', merchant: 'Uber' },
+    ],
+    swiggy: [
+      { orderId: 'SWG-118', date: '2026-12-07', total: 520, items: ['Amul Milk', 'Brown Bread', 'Eggs'], merchant: 'Swiggy Instamart' },
+    ],
+  });
+
+  // Verify direct matcher ignores mismatched amounts
+  assert.equal(matchPortalOrderToTx({ id: 'x', date: '2026-12-08', amount: 999 }, 'amazon', await mockAdapter.fetchOrderHistory({ platform: 'amazon' }), { taxonomy }), null);
+
+  const llmCalls = [];
+  const res = await enrichWithBrowserAgent(txs, {
+    adapter: mockAdapter,
+    taxonomy,
+    llmFallback: async (tx) => {
+      llmCalls.push(tx.merchant);
+      return { category: 'health', subcategory: 'medical', item: 'Diagnostic Lab Test' };
+    },
+  });
+
+  assert.equal(res.changes.length, 3);
+  assert.equal(res.llmChanges.length, 1);
+  assert.deepEqual(llmCalls, ['Kestrel Precision Lab']);
+
+  assert.equal(txs[0].category, 'shopping');
+  assert.equal(txs[0].subcategory, 'electronics');
+  assert.equal(txs[0].enriched_by, 'browser-agent');
+  assert.equal(txs[0].order_id, 'AMZ-901');
+  assert.deepEqual(txs[0].items, ['Anker USB-C Hub', 'AA Batteries']);
+
+  assert.equal(txs[1].category, 'travel');
+  assert.equal(txs[1].subcategory, 'cab');
+  assert.equal(txs[1].enriched_by, 'browser-agent');
+  assert.match(txs[1].item, /Downtown Station -> Tech Park/);
+
+  assert.equal(txs[2].category, 'shopping');
+  assert.equal(txs[2].subcategory, 'groceries');
+  assert.equal(txs[2].enriched_by, 'browser-agent');
+
+  assert.equal(txs[3].category, 'health');
+  assert.equal(txs[3].subcategory, 'medical');
+  assert.equal(txs[3].enriched_by, 'llm-fallback');
+
+  // Verify HTTP bridge adapter request contract
+  let capturedReq = null;
+  const bridgeAdapter = createBrowserBridgeAdapter({
+    bridgeUrl: 'http://127.0.0.1:4325',
+    authToken: 'test-token',
+    fetchImpl: async (url, init) => {
+      capturedReq = { url, headers: init.headers, body: JSON.parse(init.body) };
+      return { ok: true, json: async () => ({ orders: [{ orderId: 'BR-1', date: '2026-12-08', total: 100, items: ['USB-C Cable'] }] }) };
+    },
+  });
+  const fetched = await bridgeAdapter.fetchOrderHistory({ platform: 'amazon', sinceDate: '2026-12-01', untilDate: '2026-12-08', transactions: [{ amount: 100 }] });
+  assert.equal(fetched.length, 1);
+  assert.equal(capturedReq.url, 'http://127.0.0.1:4325/api/order-history');
+  assert.equal(capturedReq.headers.Authorization, 'Bearer test-token');
+  assert.equal(capturedReq.body.platform, 'amazon');
+});
+
+test('Tier 1 email parser extracts debits, ignores OTPs, matches recurring bills, runs Tier 2 enrichment, and dedupes by messageId', () => {
   const store = new FinanceStore(rootDir, { demo: true });
   const otp = parseBankEmail({
     messageId: 'm-otp',
@@ -317,7 +436,7 @@ test('email parser extracts INR debits, ignores OTPs, matches recurring bills, e
   assert.equal(second.added.length, 0);
 });
 
-test('CSV import parses valid INR rows and ignores malformed lines', () => {
+test('CSV import parses valid rows and ignores malformed lines', () => {
   const store = new FinanceStore(rootDir, { demo: true });
   const csv = [
     'date,merchant,amount,account,tag',
@@ -357,7 +476,7 @@ test('month view computes monthly allocation math, personal/family filter, 6-mon
   assert.equal(personalView.transactions.length + familyView.transactions.length, allView.transactions.length);
 });
 
-test('HTTP server serves INR ledger, tag filter, refresh, item CRUD, and pluggable Input Engine chat', async () => {
+test('HTTP server serves ledger, tag filter, refresh, item CRUD, and pluggable Input Engine chat', async () => {
   const server = createServer({ demo: true, provider: { kind: 'local-deterministic', label: 'Local deterministic', answer: null } });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
@@ -512,7 +631,6 @@ test('Input Engine HTTP API supports Option A Auto/Fast/Think tiers, logging, qu
     const budgetJob = await (await fetch(`${base}/api/input/jobs/${(await rBudget.json()).job.id}`)).json();
     assert.match(budgetJob.reply.text, /Food:/);
 
-    // Think tier + failure + Retry
     failNext = true;
     const rFail = await fetch(`${base}/api/input/messages`, {
       method: 'POST',
