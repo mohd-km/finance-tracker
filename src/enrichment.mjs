@@ -196,7 +196,7 @@ export function matchReceiptToTx(tx, platform, receipts = [], tax = null) {
   }
 
   if (platform === 'vercel') {
-    const isPro = (low.includes('pro plan') || low.includes('pro subscription') || low.includes('monthly')) && txAmt >= 1500;
+    const isPro = low.includes('pro plan') || low.includes('pro subscription') || low.includes('monthly invoice') || low.includes('monthly plan');
     return {
       category: isPro ? 'bills' : 'digital',
       subcategory: '',

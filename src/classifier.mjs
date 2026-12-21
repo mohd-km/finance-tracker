@@ -3,24 +3,36 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 /**
- * Deterministic regex-first email parser, canonical 9-category expense classifier,
- * P2P UPI cab heuristic with repeat-payee guard, multi-category cart priority engine,
+ * Deterministic regex-first email alert parser (Tier 1), user-configurable taxonomy
+ * classifier, optional user-defined customRules engine (amount / repeat-payee / keyword
+ * rules with zero hardcoded thresholds), multi-category cart priority engine,
  * selective account scoping, and lock-guarded JSONL ledger merge.
  * Zero LLM calls per transaction.
  */
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-export const DEFAULT_TAXONOMY_PATH = path.resolve(__dirname, '..', 'config', 'taxonomy.json');
+export const USER_TAXONOMY_PATH = path.resolve(__dirname, '..', 'config', 'taxonomy.json');
+export const EXAMPLE_TAXONOMY_PATH = path.resolve(__dirname, '..', 'config', 'taxonomy.example.json');
+export const DEFAULT_TAXONOMY_PATH = fs.existsSync(USER_TAXONOMY_PATH)
+  ? USER_TAXONOMY_PATH
+  : EXAMPLE_TAXONOMY_PATH;
 
 let _cachedDefaultTaxonomy = null;
 
-export function loadTaxonomy(filePath = DEFAULT_TAXONOMY_PATH) {
-  if (filePath === DEFAULT_TAXONOMY_PATH && _cachedDefaultTaxonomy) {
+export function resolveTaxonomyPath(rootDir = path.resolve(__dirname, '..')) {
+  const userPath = path.join(rootDir, 'config', 'taxonomy.json');
+  if (fs.existsSync(userPath)) return userPath;
+  return path.join(rootDir, 'config', 'taxonomy.example.json');
+}
+
+export function loadTaxonomy(filePath = null) {
+  const target = filePath || resolveTaxonomyPath();
+  if (!filePath && _cachedDefaultTaxonomy) {
     return _cachedDefaultTaxonomy;
   }
   try {
-    const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    if (filePath === DEFAULT_TAXONOMY_PATH) _cachedDefaultTaxonomy = parsed;
+    const parsed = JSON.parse(fs.readFileSync(target, 'utf8'));
+    if (!filePath) _cachedDefaultTaxonomy = parsed;
     return parsed;
   } catch {
     return {};
@@ -183,7 +195,7 @@ export function mergeLedgerUpdates({ patchesById = {}, newRows = [], filePath, f
       if (existing) {
         if (existing.deleted || (!forceManual && (existing.manual || existing.edited))) continue;
         let changed = false;
-        for (const k of ['category', 'subcategory', 'item', 'platform', 'order_id', 'enriched_by', 'enriched_at', 'tag']) {
+        for (const k of ['category', 'subcategory', 'item', 'items', 'platform', 'order_id', 'enriched_by', 'enriched_at', 'tag']) {
           if (row[k] !== undefined && existing[k] !== row[k]) {
             existing[k] = row[k];
             changed = true;
@@ -207,6 +219,22 @@ export function mergeLedgerUpdates({ patchesById = {}, newRows = [], filePath, f
   }, { filePath });
 }
 
+export function getDefaultCategory(tax = null) {
+  const t = tax || loadTaxonomy();
+  const nr = t?.non_recurring || {};
+  if (nr.default_category) return String(nr.default_category).trim().toLowerCase();
+  const order = Array.isArray(nr.order) ? nr.order : [];
+  if (order.length) return String(order[order.length - 1]).trim().toLowerCase();
+  return 'other';
+}
+
+export function getDefaultSubcategory(tax = null) {
+  const t = tax || loadTaxonomy();
+  const nr = t?.non_recurring || {};
+  if (nr.default_subcategory !== undefined) return String(nr.default_subcategory).trim().toLowerCase();
+  return 'unclassified';
+}
+
 export function isSkippedCounterparty(tx, tax = null) {
   const t = tax || loadTaxonomy();
   const patterns = t?.account_scope?.skip_counterparty_patterns || [];
@@ -216,14 +244,14 @@ export function isSkippedCounterparty(tx, tax = null) {
 
 export function isVariableDigital(tx, tax = null) {
   const t = tax || loadTaxonomy();
-  const patterns = t?.variable_digital_patterns || ['google cloud', 'openai api', 'anthropic api', 'gemini api'];
+  const patterns = t?.variable_digital_patterns || [];
   const hay = `${tx?.counterparty || ''} ${tx?.merchant || ''} ${tx?.item || ''}`.toLowerCase();
   return patterns.some((p) => hay.includes(String(p).toLowerCase()));
 }
 
 export function isRecurringGym(tx, tax = null) {
   const t = tax || loadTaxonomy();
-  const patterns = t?.recurring_gym_patterns || ['cult.fit', 'fitness club', 'fitness studio'];
+  const patterns = t?.recurring_gym_patterns || [];
   const hay = `${tx?.counterparty || ''} ${tx?.merchant || ''} ${tx?.item || ''}`.toLowerCase();
   return patterns.some((p) => hay.includes(String(p).toLowerCase()));
 }
@@ -240,14 +268,16 @@ export function isRecurringBill(rawCat, tx = null, tax = null) {
 
 export function normalizeTag(tx, rawCat = '', tax = null) {
   const t = tax || loadTaxonomy();
+  const allowed = (t?.tags?.allowed || ['personal', 'family']).map((x) => String(x).trim().toLowerCase());
+  const defaultTag = String(t?.tags?.default || allowed[0] || 'personal').trim().toLowerCase();
   const rawTag = String(tx?.tag || '').trim().toLowerCase();
-  if (rawTag === 'family') return 'family';
-  if (rawTag === 'personal') return 'personal';
-  if (String(rawCat || '').trim().toLowerCase() === 'family') return 'family';
-  const famKws = t?.tags?.family_keywords || ['family', 'household', 'parents', 'sibling'];
+  if (rawTag && allowed.includes(rawTag)) return rawTag;
+  const catLow = String(rawCat || '').trim().toLowerCase();
+  if (catLow && allowed.includes(catLow) && catLow !== defaultTag) return catLow;
+  const famKws = t?.tags?.family_keywords || [];
   const hay = `${tx?.counterparty || ''} ${tx?.merchant || ''} ${tx?.item || ''}`.toLowerCase();
-  if (famKws.some((kw) => hay.includes(String(kw).toLowerCase()))) return 'family';
-  return 'personal';
+  if (allowed.includes('family') && famKws.some((kw) => hay.includes(String(kw).toLowerCase()))) return 'family';
+  return defaultTag;
 }
 
 export function resolveAggregateTag(hasPersonal, hasFamily, fallback = 'personal') {
@@ -259,15 +289,19 @@ export function resolveAggregateTag(hasPersonal, hasFamily, fallback = 'personal
 
 export function mapCanonicalNonRecurring(rawCat, tx = null, tax = null) {
   const t = tax || loadTaxonomy();
-  if (tx && isVariableDigital(tx, t)) return 'digital';
+  const nr = t?.non_recurring || {};
+  const order = Array.isArray(nr.order) ? nr.order.map((x) => String(x).trim().toLowerCase()) : [];
+  if (tx && isVariableDigital(tx, t) && (order.length === 0 || order.includes('digital'))) return 'digital';
   const c = String(rawCat || '').trim().toLowerCase();
-  const aliases = t?.non_recurring?.category_aliases || {};
+  if (c && order.includes(c)) return c;
+  const aliases = nr.category_aliases || {};
   for (const [canon, aliasList] of Object.entries(aliases)) {
-    if (c === canon || (Array.isArray(aliasList) && aliasList.includes(c))) {
-      return canon;
+    const canonLow = String(canon).trim().toLowerCase();
+    if (c === canonLow || (Array.isArray(aliasList) && aliasList.map((a) => String(a).toLowerCase()).includes(c))) {
+      return canonLow;
     }
   }
-  return 'transfer';
+  return getDefaultCategory(t);
 }
 
 export function classifySubcategory(catKey, tx, tax = null) {
@@ -276,20 +310,18 @@ export function classifySubcategory(catKey, tx, tax = null) {
   const stdSubs = nr.standard_subcategories || {};
   if (!Object.prototype.hasOwnProperty.call(stdSubs, catKey)) return '';
 
-  if (catKey === 'transfer') {
+  const defaultCat = getDefaultCategory(t);
+  if (catKey === defaultCat) {
     const rawTag = String(tx?.tag || '').trim().toLowerCase();
     const rawCat = String(tx?.category || '').trim().toLowerCase();
-    if (rawTag === 'family' || rawCat === 'family') return 'family';
+    if ((rawTag === 'family' || rawCat === 'family') && Array.isArray(stdSubs[catKey]) && stdSubs[catKey].includes('family')) {
+      return 'family';
+    }
   }
 
   const rawSub = String(tx?.subcategory || '').trim().toLowerCase();
-  if (rawSub) {
-    if (catKey === 'travel' && rawSub === 'stays & other') return 'hotel';
-    if (catKey === 'health' && (rawSub === 'fitness' || rawSub === 'gym')) return 'medical';
-    if (catKey === 'health' && rawSub === 'hygiene') return 'salon';
-    if (!(catKey === 'shopping' && (rawSub === 'online' || rawSub === 'offline'))) {
-      if (Array.isArray(stdSubs[catKey]) && stdSubs[catKey].includes(rawSub)) return rawSub;
-    }
+  if (rawSub && Array.isArray(stdSubs[catKey]) && stdSubs[catKey].includes(rawSub)) {
+    return rawSub;
   }
 
   const rules = (nr.subcategory_rules && nr.subcategory_rules[catKey]) || [];
@@ -316,7 +348,7 @@ export function resolveRefundTarget(tx, tax = null) {
   }
   const hay = `${tx?.counterparty || ''} ${tx?.merchant || ''} ${tx?.item || ''}`.toLowerCase();
   const rules = t?.non_recurring?.refund_category_rules || [];
-  let fb = { category: 'shopping', subcategory: 'general' };
+  let fb = { category: getDefaultCategory(t), subcategory: getDefaultSubcategory(t) };
   for (const rule of rules) {
     const kws = Array.isArray(rule.keywords) ? rule.keywords : [];
     if (kws.some((kw) => hay.includes(String(kw).toLowerCase()))) {
@@ -337,18 +369,18 @@ export function isAllowedSelectiveAccount(tx, tax = null) {
   if (tx?.allow_selective_account) return true;
 
   const sel = t?.account_scope?.selective_account_scope || {};
-  const allowedCats = new Set((sel.allowed_categories || ['food', 'shopping', 'travel']).map((x) => String(x).trim().toLowerCase()));
+  const allowedCats = new Set((sel.allowed_categories || []).map((x) => String(x).trim().toLowerCase()));
   const rawCat = String(tx?.category || '').trim().toLowerCase();
   if (rawCat && !['miscellaneous', 'other', 'refund'].includes(rawCat)) {
     if (isRecurringBill(rawCat, tx, t)) return false;
     const canon = mapCanonicalNonRecurring(rawCat, tx, t);
-    if (!allowedCats.has(canon)) return false;
+    if (allowedCats.size > 0 && !allowedCats.has(canon)) return false;
   }
 
   const allowedMerchantsMap = sel.allowed_merchants || {};
   const merchantPatterns = [];
   for (const [catKey, pats] of Object.entries(allowedMerchantsMap)) {
-    if (allowedCats.has(String(catKey).trim().toLowerCase()) && Array.isArray(pats)) {
+    if ((allowedCats.size === 0 || allowedCats.has(String(catKey).trim().toLowerCase())) && Array.isArray(pats)) {
       for (const p of pats) merchantPatterns.push(String(p).toLowerCase());
     }
   }
@@ -368,10 +400,10 @@ export function isExcludedAccount(tx, tax = null) {
 }
 
 /**
- * Multi-category cart priority classifier:
- * electronics -> toiletries -> apparel -> groceries -> general.
+ * Multi-category cart priority classifier driven by the user's configured
+ * shopping subcategory_rules order (e.g. electronics -> toiletries -> apparel -> groceries -> general).
  */
-export function classifyCartItems(items, platformDefaultCat = 'shopping', platformDefaultSub = 'groceries', tax = null) {
+export function classifyCartItems(items, platformDefaultCat = 'shopping', platformDefaultSub = 'general', tax = null) {
   const t = tax || loadTaxonomy();
   const joined = (items || []).map((x) => String(x || '')).join(' ').trim().toLowerCase();
   if (!joined) return { category: platformDefaultCat, subcategory: platformDefaultSub };
@@ -385,9 +417,9 @@ export function classifyCartItems(items, platformDefaultCat = 'shopping', platfo
     }
   }
 
-  const foodKws = t?.p2p_heuristic?.food_keywords || [];
+  const foodKws = t?.non_recurring?.category_keywords?.food || [];
   if (foodKws.some((kw) => joined.includes(String(kw).toLowerCase()))) {
-    return { category: 'food', subcategory: 'online' };
+    return { category: 'food', subcategory: classifySubcategory('food', { item: joined }, t) };
   }
 
   return { category: platformDefaultCat, subcategory: platformDefaultSub };
@@ -433,6 +465,79 @@ export function countRecentPayeeOccurrences(tx, history = [], windowDays = 7) {
   return count;
 }
 
+/**
+ * Evaluates user-defined customRules from config/taxonomy.json in order.
+ * Zero hardcoded thresholds: rules only fire if explicitly configured by the user.
+ */
+export function evaluateCustomRules(tx, { amount, rawCat, tag, history = [], tax = null } = {}) {
+  const t = tax || loadTaxonomy();
+  const rules = Array.isArray(t?.customRules) ? t.customRules : [];
+  if (!rules.length) return null;
+
+  const isUnclassified = ['miscellaneous', 'other', ''].includes(String(rawCat || '').toLowerCase());
+  const hay = `${tx?.counterparty || ''} ${tx?.merchant || ''} ${tx?.item || ''}`.toLowerCase();
+  const acctLow = String(tx?.account || '').toLowerCase();
+
+  for (let i = 0; i < rules.length; i++) {
+    const rule = rules[i];
+    if (!rule || rule.enabled === false) continue;
+    const match = rule.match || {};
+    const assign = rule.assign || {};
+    if (!assign.category) continue;
+
+    // By default, custom rules only target unclassified debits unless onlyUnclassified is explicitly false
+    const onlyUnclassified = match.onlyUnclassified !== false;
+    if (onlyUnclassified && !isUnclassified) continue;
+
+    if (match.minAmount !== undefined && Number.isFinite(Number(match.minAmount))) {
+      if (amount < Number(match.minAmount)) continue;
+    }
+    if (match.maxAmount !== undefined && Number.isFinite(Number(match.maxAmount))) {
+      if (amount > Number(match.maxAmount)) continue;
+    }
+    if (match.ltAmount !== undefined && Number.isFinite(Number(match.ltAmount))) {
+      if (!(amount < Number(match.ltAmount))) continue;
+    }
+    if (match.gtAmount !== undefined && Number.isFinite(Number(match.gtAmount))) {
+      if (!(amount > Number(match.gtAmount))) continue;
+    }
+
+    if (Array.isArray(match.includeKeywords) && match.includeKeywords.length > 0) {
+      if (!match.includeKeywords.some((kw) => hay.includes(String(kw).toLowerCase()))) continue;
+    }
+    if (Array.isArray(match.excludeKeywords) && match.excludeKeywords.length > 0) {
+      if (match.excludeKeywords.some((kw) => hay.includes(String(kw).toLowerCase()))) continue;
+    }
+    if (Array.isArray(match.accounts) && match.accounts.length > 0) {
+      if (!match.accounts.some((a) => acctLow.includes(String(a).toLowerCase()))) continue;
+    }
+    if (Array.isArray(match.tags) && match.tags.length > 0) {
+      const allowedTags = match.tags.map((x) => String(x).toLowerCase());
+      if (!allowedTags.includes(String(tag || '').toLowerCase())) continue;
+    }
+
+    if (match.minRepeatCount !== undefined && Number.isFinite(Number(match.minRepeatCount))) {
+      const windowDays = Number.isFinite(Number(match.repeatWindowDays)) ? Number(match.repeatWindowDays) : 7;
+      const occurrences = countRecentPayeeOccurrences(tx, history, windowDays);
+      if (occurrences < Number(match.minRepeatCount)) continue;
+    }
+
+    const canon = mapCanonicalNonRecurring(assign.category, tx, t);
+    const sub = assign.subcategory !== undefined
+      ? String(assign.subcategory).trim().toLowerCase()
+      : classifySubcategory(canon, tx, t);
+    const nextTag = assign.tag ? normalizeTag({ tag: assign.tag }, canon, t) : tag;
+    return {
+      category: canon,
+      subcategory: sub,
+      tag: nextTag,
+      method: `custom-rule:${rule.id || i + 1}`,
+    };
+  }
+
+  return null;
+}
+
 export function classifyRawCategory(tx, { merchantCache = {}, tax = null } = {}) {
   const t = tax || loadTaxonomy();
   if ((tx?.manual || tx?.edited || tx?.enriched_by) && tx?.category && String(tx.category).trim()) {
@@ -452,7 +557,7 @@ export function classifyRawCategory(tx, { merchantCache = {}, tax = null } = {})
     if (rawC) return { category: String(rawC).trim().toLowerCase(), method: 'merchant-cache', cachedSub: cached.subcategory || '' };
   }
 
-  // Stage 2: Canonical category keyword rules (order preserved: digital -> shopping -> food -> travel -> health -> house -> education -> entertainment)
+  // Stage 2: User-configured category keyword rules (evaluated in taxonomy.non_recurring.order)
   const catKws = t?.non_recurring?.category_keywords || {};
   const order = t?.non_recurring?.order || Object.keys(catKws);
   for (const cat of order) {
@@ -460,12 +565,6 @@ export function classifyRawCategory(tx, { merchantCache = {}, tax = null } = {})
     if (words.some((w) => hay.includes(String(w).toLowerCase()))) {
       return { category: cat, method: 'keyword-rule' };
     }
-  }
-
-  // Stage 3: Food keywords guard
-  const foodKws = t?.p2p_heuristic?.food_keywords || [];
-  if (foodKws.some((kw) => hay.includes(String(kw).toLowerCase()))) {
-    return { category: 'food', method: 'keyword-rule' };
   }
 
   const stored = String(tx?.category || '').trim().toLowerCase();
@@ -477,10 +576,10 @@ export function classifyRawCategory(tx, { merchantCache = {}, tax = null } = {})
 }
 
 /**
- * Full canonical transaction classifier.
- * Implements 9-category taxonomy, selective account scoping, refund targeting,
- * P2P UPI cab heuristic (₹45–₹600) with repeat-payee guard (>=3x in 7d),
- * and personal/family tags.
+ * Full transaction classifier driven 100% by the user's taxonomy config.
+ * Evaluates selective account scoping, refunds, recurring bills, merchant cache,
+ * category keyword rules, optional user-configured customRules (zero hardcoded
+ * amount thresholds), and configurable tags.
  */
 export function classifyTransaction(tx, { merchantCache = {}, tax = null, history = [] } = {}) {
   const t = tax || loadTaxonomy();
@@ -503,7 +602,7 @@ export function classifyTransaction(tx, { merchantCache = {}, tax = null, histor
       kind: 'credit',
       category: 'income',
       subcategory: '',
-      tag: 'personal',
+      tag: normalizeTag(tx, '', t),
       amount,
       method: 'credit',
     };
@@ -525,7 +624,7 @@ export function classifyTransaction(tx, { merchantCache = {}, tax = null, histor
 
   const rawRes = classifyRawCategory(tx, { merchantCache, tax: t });
   const rawCat = rawRes.category;
-  const tag = normalizeTag(tx, rawCat, t);
+  let tag = normalizeTag(tx, rawCat, t);
 
   if (isRecurringBill(rawCat, tx, t)) {
     return {
@@ -540,51 +639,21 @@ export function classifyTransaction(tx, { merchantCache = {}, tax = null, histor
     };
   }
 
-  // P2P UPI heuristic for unidentified personal UPIs
-  const p2p = t?.p2p_heuristic || {};
-  const minCab = Number(p2p.min_cab_amount_inr ?? 45);
-  const maxCab = Number(p2p.max_cab_amount_inr ?? 600);
-  const repeatMin = Number(p2p.repeat_payee_min_count ?? 3);
-  const repeatWindow = Number(p2p.repeat_payee_window_days ?? 7);
-  const exclP2p = (p2p.exclude_counterparty_patterns || []).map((x) => String(x).toLowerCase());
-  const cpLow = `${tx?.counterparty || ''} ${tx?.merchant || ''}`.toLowerCase();
-
   let canon;
   let sub;
   let method = rawRes.method;
 
-  if (['miscellaneous', 'other', ''].includes(rawCat) && !exclP2p.some((ex) => ex && cpLow.includes(ex))) {
-    if (tag === 'family') {
-      canon = 'transfer';
-      sub = 'family';
-      method = 'p2p-family';
-    } else {
-      const foodKws = p2p.food_keywords || [];
-      if (foodKws.some((kw) => cpLow.includes(String(kw).toLowerCase()))) {
-        canon = 'food';
-        sub = classifySubcategory('food', tx, t);
-        method = 'p2p-food-guard';
-      } else if (amount < minCab) {
-        canon = String(p2p.under_min_category || 'food');
-        sub = String(p2p.under_min_subcategory || 'offline');
-        method = 'p2p-under-min';
-      } else if (amount <= maxCab) {
-        const recentCount = countRecentPayeeOccurrences(tx, history, repeatWindow);
-        if (recentCount >= repeatMin) {
-          canon = String(p2p.repeat_payee_category || 'food');
-          sub = String(p2p.repeat_payee_subcategory || 'offline');
-          method = 'p2p-repeat-payee-guard';
-        } else {
-          canon = String(p2p.cab_category || 'travel');
-          sub = String(p2p.cab_subcategory || 'cab');
-          method = 'p2p-cab-heuristic';
-        }
-      } else {
-        canon = String(p2p.over_threshold_category || 'transfer');
-        sub = String(p2p.over_threshold_subcategory || 'unclassified');
-        method = 'p2p-over-max';
-      }
-    }
+  // Evaluate user-defined customRules (only fires when configured in taxonomy.customRules)
+  const customHit = evaluateCustomRules(tx, { amount, rawCat, tag, history, tax: t });
+  if (customHit) {
+    canon = customHit.category;
+    sub = customHit.subcategory;
+    tag = customHit.tag;
+    method = customHit.method;
+  } else if (['miscellaneous', 'other', ''].includes(rawCat)) {
+    canon = getDefaultCategory(t);
+    sub = classifySubcategory(canon, { ...tx, tag }, t) || getDefaultSubcategory(t);
+    method = 'default-fallback';
   } else {
     canon = mapCanonicalNonRecurring(rawCat, tx, t);
     sub = rawRes.cachedSub || classifySubcategory(canon, tx, t);
@@ -625,9 +694,9 @@ export function classifyExpense(merchant, config = {}, merchantCache = {}, extra
 
   if (res.skip) {
     return {
-      category: 'transfer',
-      subcategory: 'unclassified',
-      tag: 'personal',
+      category: getDefaultCategory(tax),
+      subcategory: getDefaultSubcategory(tax),
+      tag: normalizeTag({}, '', tax),
       method: res.skip_reason || 'skipped',
       confidence: 0.2,
     };
@@ -636,7 +705,7 @@ export function classifyExpense(merchant, config = {}, merchantCache = {}, extra
   return {
     category: res.category,
     subcategory: res.subcategory || '',
-    tag: res.tag || 'personal',
+    tag: res.tag || normalizeTag({}, '', tax),
     method: res.method || 'keyword-rule',
     confidence: res.method === 'default-fallback' ? 0.4 : 0.95,
   };
@@ -740,7 +809,7 @@ export function parseBankEmail(email, config = {}, merchantCache = {}, recurring
       amount,
       category: cls.category,
       subcategory: cls.subcategory,
-      tag: cls.tag || 'personal',
+      tag: cls.tag || normalizeTag({}, '', tax),
       direction: txCandidate.direction,
       account,
       source: 'email',
@@ -786,7 +855,7 @@ export function parseCsvExpenses(csvText, config = {}, merchantCache = {}, taxon
       amount,
       category: cls.category,
       subcategory: cls.subcategory,
-      tag: cls.tag || 'personal',
+      tag: cls.tag || normalizeTag({}, '', tax),
       account: rawAccount || (config.accounts?.[0] || 'Default Account'),
       source: 'csv',
       classificationMethod: cls.method,
