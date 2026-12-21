@@ -5,15 +5,19 @@
   "accounts": [
     "Savings Bank *4012",
     "Credit Card *7821",
+    "Shared Card *9901",
     "UPI / Cash"
   ],
   "budgets": {
-    "Food": 8000,
-    "Shopping": 4000,
-    "Travel": 10000,
-    "Health": 3000,
-    "Entertainment": 2000,
-    "Miscellaneous": 1500
+    "digital": 2500,
+    "shopping": 8000,
+    "food": 6000,
+    "travel": 12000,
+    "health": 3000,
+    "house": 3000,
+    "education": 3000,
+    "entertainment": 2000,
+    "transfer": 2000
   },
   "recurringCategories": [
     "Housing",
@@ -26,59 +30,6 @@
     { "key": "essential", "label": "Essential", "rank": 0 },
     { "key": "temporary", "label": "Temporary", "rank": 1 },
     { "key": "personal", "label": "Personal", "rank": 2 }
-  ],
-  "nonRecurringCategories": [
-    {
-      "key": "Food",
-      "label": "Food",
-      "keywords": ["cafe", "coffee", "bakery", "grocery", "groceries", "market", "restaurant", "dining", "lunch", "dinner", "pizza", "bistro", "swiggy", "zomato", "blinkit", "zepto", "instamart", "deliveroo", "doordash", "ubereats", "starbucks", "supermarket", "kitchen"],
-      "subcategories": [
-        { "key": "Online", "keywords": ["swiggy", "zomato", "blinkit", "zepto", "instamart", "deliveroo", "doordash", "ubereats", "online"] },
-        { "key": "Offline", "keywords": ["cafe", "coffee", "bakery", "grocery", "groceries", "market", "restaurant", "dining", "lunch", "dinner", "pizza", "bistro", "starbucks", "supermarket", "kitchen"] }
-      ]
-    },
-    {
-      "key": "Shopping",
-      "label": "Shopping",
-      "keywords": ["amazon", "flipkart", "myntra", "nykaa", "ajio", "ikea", "bookstore", "apparel", "uniqlo", "electronics", "hardware", "store", "mart", "shop", "mall", "decathlon", "croma", "home goods"],
-      "subcategories": [
-        { "key": "Online", "keywords": ["amazon", "flipkart", "myntra", "nykaa", "ajio", "online"] },
-        { "key": "Offline", "keywords": ["ikea", "bookstore", "apparel", "uniqlo", "electronics", "hardware", "store", "mart", "shop", "mall", "decathlon", "croma", "home goods"] }
-      ]
-    },
-    {
-      "key": "Travel",
-      "label": "Travel",
-      "keywords": ["uber", "ola", "rapido", "namma yatri", "lyft", "taxi", "cab", "auto", "ride", "petrol", "fuel", "fastag", "airline", "airways", "flight", "indigo", "air india", "vistara", "akasa", "delta", "united", "lufthansa", "irctc", "rail", "train", "metro", "amtrak", "eurostar", "bus", "redbus", "flixbus", "greyhound", "ksrtc", "hotel", "marriott", "hilton", "airbnb", "stay", "lodge", "resort", "oyo", "treebo"],
-      "subcategories": [
-        { "key": "Hotel", "keywords": ["hotel", "marriott", "hilton", "airbnb", "stay", "lodge", "inn", "resort", "oyo", "treebo", "booking.com"] },
-        { "key": "Flight", "keywords": ["airline", "airways", "flight", "indigo", "air india", "vistara", "akasa", "delta", "united", "lufthansa", "boarding"] },
-        { "key": "Train", "keywords": ["irctc", "rail", "train", "metro", "amtrak", "eurostar", "vande bharat"] },
-        { "key": "Bus", "keywords": ["bus", "redbus", "flixbus", "greyhound", "coach", "ksrtc"] },
-        { "key": "Cab", "keywords": ["uber", "ola", "rapido", "namma yatri", "lyft", "taxi", "cab", "auto", "ride", "petrol", "fuel", "fastag"] }
-      ]
-    },
-    {
-      "key": "Health",
-      "label": "Health",
-      "keywords": ["pharmacy", "apollo", "1mg", "pharmeasy", "clinic", "doctor", "dental", "hospital", "lab", "diagnostic", "medicine", "physio", "gym", "soap", "shampoo", "toothpaste", "skincare", "grooming", "barber", "salon", "hygiene"],
-      "subcategories": [
-        { "key": "Medical", "keywords": ["pharmacy", "apollo", "1mg", "pharmeasy", "clinic", "doctor", "dental", "hospital", "lab", "diagnostic", "medicine", "physio"] },
-        { "key": "Hygiene", "keywords": ["soap", "shampoo", "toothpaste", "skincare", "grooming", "barber", "salon", "hygiene", "personal care"] }
-      ]
-    },
-    {
-      "key": "Entertainment",
-      "label": "Entertainment",
-      "keywords": ["cinema", "movie", "pvr", "inox", "bookmyshow", "theater", "concert", "tickets", "museum", "bowling", "game", "steam", "spotify", "eventbrite", "festival"],
-      "subcategories": []
-    },
-    {
-      "key": "Miscellaneous",
-      "label": "Miscellaneous",
-      "keywords": [],
-      "subcategories": []
-    }
   ],
   "emailParsers": [
     {

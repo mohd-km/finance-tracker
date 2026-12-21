@@ -1,6 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { appendTransactionsJsonl, classifyExpense, merchantCacheKey, parseBankEmail, parseCsvExpenses } from './classifier.mjs';
+import {
+  appendTransactionsJsonl,
+  classifyExpense,
+  classifySubcategory,
+  loadTaxonomy,
+  mapCanonicalNonRecurring,
+  merchantCacheKey,
+  normalizeTag,
+  parseBankEmail,
+  parseCsvExpenses,
+} from './classifier.mjs';
+import { enrichTransactions } from './enrichment.mjs';
 
 const CURRENCY_META = {
   INR: { symbol: '₹', locale: 'en-IN' },
@@ -32,6 +43,21 @@ export function recentMonths(anchorYm, count = 6) {
   return out;
 }
 
+function buildCategorySpecs(taxonomy) {
+  const nr = taxonomy?.non_recurring || {};
+  const order = nr.order || ['digital', 'shopping', 'food', 'travel', 'health', 'house', 'education', 'entertainment', 'transfer'];
+  const labels = nr.labels || {};
+  const stdSubs = nr.standard_subcategories || {};
+  return order.map((key) => ({
+    key,
+    label: labels[key] || (key.charAt(0).toUpperCase() + key.slice(1)),
+    subcategories: (stdSubs[key] || []).map((sk) => ({
+      key: sk,
+      label: sk.charAt(0).toUpperCase() + sk.slice(1),
+    })),
+  }));
+}
+
 export class FinanceStore {
   constructor(rootDir, { demo = false } = {}) {
     this.rootDir = rootDir;
@@ -39,6 +65,7 @@ export class FinanceStore {
     this.configPath = fs.existsSync(path.join(rootDir, 'config', 'finance.json'))
       ? path.join(rootDir, 'config', 'finance.json')
       : path.join(rootDir, 'config', 'finance.example.json');
+    this.taxonomyPath = path.join(rootDir, 'config', 'taxonomy.json');
     this.sampleLedgerPath = path.join(rootDir, 'data', 'sample-ledger.json');
     this.sampleEmailsPath = path.join(rootDir, 'data', 'sample-emails.json');
     this.ledgerPath = path.join(rootDir, 'data', 'ledger.json');
@@ -46,6 +73,8 @@ export class FinanceStore {
     this.cachePath = path.join(rootDir, 'data', 'merchant-cache.json');
 
     this.config = JSON.parse(fs.readFileSync(this.configPath, 'utf8'));
+    this.taxonomy = loadTaxonomy(this.taxonomyPath);
+    this.nonRecurringSpecs = buildCategorySpecs(this.taxonomy);
     this.merchantCache = fs.existsSync(this.cachePath)
       ? JSON.parse(fs.readFileSync(this.cachePath, 'utf8'))
       : {};
@@ -77,49 +106,90 @@ export class FinanceStore {
     return [...set].sort();
   }
 
-  getMonthView(ym) {
+  _normalizeTx(tx) {
+    const canon = mapCanonicalNonRecurring(tx.category || '', tx, this.taxonomy);
+    const sub = classifySubcategory(canon, { ...tx, category: canon }, this.taxonomy);
+    const tag = normalizeTag(tx, canon, this.taxonomy);
+    return {
+      ...tx,
+      category: canon,
+      subcategory: sub,
+      tag,
+    };
+  }
+
+  getMonthView(ym, { tag = 'all' } = {}) {
     const months = this.availableMonths();
     const selected = ym && /^\d{4}-\d{2}$/.test(ym) ? ym : months[months.length - 1];
+    const tagFilter = ['personal', 'family'].includes(String(tag || '').toLowerCase())
+      ? String(tag).toLowerCase()
+      : 'all';
 
-    const recurringItems = this.state.recurring.map((item) => {
+    const allRecurring = this.state.recurring.map((item) => {
       const monthly = monthlyEquivalent(item.amount, item.billingCycle);
       const paid = Array.isArray(item.paidMonths) && item.paidMonths.includes(selected);
-      return { ...item, monthlyAmount: monthly, paid };
+      const itemTag = normalizeTag(item, '', this.taxonomy);
+      return {
+        ...item,
+        tag: itemTag,
+        monthlyAmount: monthly,
+        dailyAllocation: Math.round(monthly / 30),
+        paid,
+      };
     });
+
+    const recurringItems = tagFilter === 'all'
+      ? allRecurring
+      : allRecurring.filter((x) => x.tag === tagFilter);
 
     const recurringTotal = Math.round(recurringItems.reduce((s, x) => s + x.monthlyAmount, 0));
     const recurringPaidTotal = Math.round(recurringItems.filter((x) => x.paid).reduce((s, x) => s + x.monthlyAmount, 0));
 
-    const monthTx = this.state.transactions
+    const monthTxAll = this.state.transactions
       .filter((tx) => String(tx.date || '').startsWith(selected))
+      .map((tx) => this._normalizeTx(tx))
       .sort((a, b) => String(b.date).localeCompare(String(a.date)));
 
-    const nonRecurringTotal = Math.round(monthTx.reduce((s, x) => s + Number(x.amount || 0), 0));
+    const monthTx = tagFilter === 'all'
+      ? monthTxAll
+      : monthTxAll.filter((tx) => tx.tag === tagFilter);
 
-    // Canonical non-recurring grouping with subcategories
+    const nonRecurringTotal = Math.round(
+      monthTx.reduce((s, x) => {
+        const amt = Number(x.amount || 0);
+        return s + (x.direction === 'refund' ? -amt : amt);
+      }, 0)
+    );
+    const safeNonRecurringTotal = Math.max(0, nonRecurringTotal);
+
+    // Canonical 9-category grouping with subcategories
     const catMap = new Map();
-    for (const spec of this.config.nonRecurringCategories || []) {
+    for (const spec of this.nonRecurringSpecs) {
       catMap.set(spec.key, { key: spec.key, label: spec.label, total: 0, count: 0, items: [], subcategories: {} });
     }
     for (const tx of monthTx) {
-      const catKey = catMap.has(tx.category) ? tx.category : 'Miscellaneous';
+      const catKey = catMap.has(tx.category) ? tx.category : 'transfer';
       const bucket = catMap.get(catKey);
-      bucket.total = Math.round((bucket.total + Number(tx.amount || 0)) * 100) / 100;
+      const signedAmt = tx.direction === 'refund' ? -Number(tx.amount || 0) : Number(tx.amount || 0);
+      bucket.total = Math.max(0, Math.round((bucket.total + signedAmt) * 100) / 100);
       bucket.count += 1;
       bucket.items.push(tx);
       if (tx.subcategory) {
-        bucket.subcategories[tx.subcategory] = Math.round(((bucket.subcategories[tx.subcategory] || 0) + Number(tx.amount || 0)) * 100) / 100;
+        const nextSub = Math.max(0, Math.round(((bucket.subcategories[tx.subcategory] || 0) + signedAmt) * 100) / 100);
+        bucket.subcategories[tx.subcategory] = nextSub;
       }
     }
 
     // 6-month month-on-month history (oldest -> newest)
     const histMonths = recentMonths(selected, 6);
     const monthlyHistory = histMonths.map((m) => {
-      const nr = Math.round(
-        this.state.transactions
-          .filter((tx) => String(tx.date || '').startsWith(m))
-          .reduce((s, x) => s + Number(x.amount || 0), 0)
-      );
+      const mRows = this.state.transactions
+        .filter((tx) => String(tx.date || '').startsWith(m))
+        .map((tx) => this._normalizeTx(tx))
+        .filter((tx) => tagFilter === 'all' || tx.tag === tagFilter);
+      const nr = Math.max(0, Math.round(
+        mRows.reduce((s, x) => s + (x.direction === 'refund' ? -Number(x.amount || 0) : Number(x.amount || 0)), 0)
+      ));
       return {
         month: m,
         recurring: recurringTotal,
@@ -134,41 +204,49 @@ export class FinanceStore {
     const dailyTotals = Array.from({ length: daysInMonth }, (_, i) => ({ day: i + 1, amount: 0, count: 0 }));
     for (const tx of monthTx) {
       const d = parseInt(String(tx.date).slice(8, 10), 10);
-      if (d >= 1 && d <= daysInMonth) {
+      if (d >= 1 && d <= daysInMonth && tx.direction !== 'refund') {
         dailyTotals[d - 1].amount = Math.round((dailyTotals[d - 1].amount + Number(tx.amount || 0)) * 100) / 100;
         dailyTotals[d - 1].count += 1;
       }
     }
 
-    // Summary & admin stats for the Stats modal
-    const combinedTotal = recurringTotal + nonRecurringTotal;
+    // Monthly allocation math (recurring normalized over 30 days + non-recurring over month days)
+    const combinedTotal = recurringTotal + safeNonRecurringTotal;
+    const recurringDailyAllocation = Math.round(recurringTotal / 30);
+    const nonRecurringDailyAllocation = Math.round(safeNonRecurringTotal / daysInMonth);
+    const totalDailyAllocation = Math.round(recurringTotal / 30 + safeNonRecurringTotal / daysInMonth);
+
     const recurringSharePct = combinedTotal > 0 ? Math.round((recurringTotal / combinedTotal) * 100) : 0;
     const nonRecurringSharePct = combinedTotal > 0 ? Math.max(0, 100 - recurringSharePct) : 0;
     const activeDays = dailyTotals.filter((d) => d.amount > 0);
     const activeSpendDays = activeDays.length;
-    const dailyAverage = activeSpendDays > 0 ? Math.round(nonRecurringTotal / activeSpendDays) : 0;
+    const dailyAverage = activeSpendDays > 0 ? Math.round(safeNonRecurringTotal / activeSpendDays) : 0;
     const peakDayObj = activeDays.reduce((best, d) => (!best || d.amount > best.amount ? d : best), null);
     const peakDay = peakDayObj ? { day: peakDayObj.day, amount: Math.round(peakDayObj.amount) } : null;
     const topCatObj = [...catMap.values()].filter((c) => c.total > 0).sort((a, b) => b.total - a.total)[0] || null;
     const topCategory = topCatObj
       ? {
+          key: topCatObj.key,
           label: topCatObj.label,
           total: Math.round(topCatObj.total),
-          sharePct: nonRecurringTotal > 0 ? Math.round((topCatObj.total / nonRecurringTotal) * 100) : 0,
+          sharePct: safeNonRecurringTotal > 0 ? Math.round((topCatObj.total / safeNonRecurringTotal) * 100) : 0,
         }
       : null;
     const sixMonthAvgNonRecurring = Math.round(
       monthlyHistory.reduce((s, h) => s + h.non_recurring, 0) / Math.max(1, monthlyHistory.length)
     );
     const prevMonth = monthlyHistory[monthlyHistory.length - 2];
-    const momDelta = prevMonth ? nonRecurringTotal - prevMonth.non_recurring : 0;
+    const momDelta = prevMonth ? safeNonRecurringTotal - prevMonth.non_recurring : 0;
+
     let deterministicCount = 0;
+    let enrichedCount = 0;
     let fallbackCount = 0;
     let manualCount = 0;
     for (const tx of monthTx) {
+      if (tx.enriched_by) enrichedCount += 1;
       if (tx.source === 'manual' || tx.source === 'composer') {
         manualCount += 1;
-      } else if (tx.classificationMethod === 'default-fallback' || tx.category === 'Miscellaneous') {
+      } else if (tx.classificationMethod === 'default-fallback' || (tx.category === 'transfer' && tx.subcategory === 'unclassified')) {
         fallbackCount += 1;
       } else {
         deterministicCount += 1;
@@ -182,29 +260,37 @@ export class FinanceStore {
 
     return {
       month: selected,
+      tagFilter,
       availableMonths: months,
       currency: activeCurrency,
       locale: this.config.locale && activeCurrency === this.config.currency ? this.config.locale : curMeta.locale,
       accounts: this.config.accounts || [],
       recurringCategories: this.config.recurringCategories || [],
-      nonRecurringSpecs: this.config.nonRecurringCategories || [],
+      nonRecurringSpecs: this.nonRecurringSpecs,
       totals: {
         recurring: recurringTotal,
         recurringPaid: recurringPaidTotal,
-        nonRecurring: nonRecurringTotal,
+        recurringDailyAllocation,
+        nonRecurring: safeNonRecurringTotal,
+        nonRecurringDailyAllocation,
         combined: combinedTotal,
+        dailyAllocation: totalDailyAllocation,
+        daysInMonth,
       },
       stats: {
         recurringSharePct,
         nonRecurringSharePct,
         activeSpendDays,
         dailyAverage,
+        recurringDailyAllocation,
+        totalDailyAllocation,
         peakDay,
         topCategory,
         sixMonthAvgNonRecurring,
         momDelta,
         classification: {
           deterministic: deterministicCount,
+          enriched: enrichedCount,
           fallback: fallbackCount,
           manual: manualCount,
           deterministicPct,
@@ -218,6 +304,7 @@ export class FinanceStore {
       dailyNonRecurring: dailyTotals,
       daily_non_recurring: dailyTotals,
       lastRefresh: this.lastRefresh,
+      lastUpdated: this.lastRefresh,
     };
   }
 
@@ -234,13 +321,18 @@ export class FinanceStore {
     const added = [];
     const matchedRecurring = [];
     const skipped = [];
+    const receiptCandidates = [];
 
     for (const email of emails) {
+      if (email.kind === 'receipt' || email.kind === 'ride-invoice') {
+        receiptCandidates.push(email);
+        continue;
+      }
       if (email.messageId && existingIds.has(email.messageId)) {
         skipped.push({ messageId: email.messageId, reason: 'duplicate-message-id' });
         continue;
       }
-      const res = parseBankEmail(email, this.config, this.merchantCache, this.state.recurring);
+      const res = parseBankEmail(email, this.config, this.merchantCache, this.state.recurring, this.taxonomy, this.state.transactions);
       if (res.skipped) {
         skipped.push({ messageId: res.messageId, reason: res.reason });
         continue;
@@ -261,12 +353,19 @@ export class FinanceStore {
       }
     }
 
+    // Zero-token email receipt & ride-invoice enrichment pass
+    let enriched = [];
+    if (receiptCandidates.length > 0) {
+      const enrichRes = enrichTransactions(this.state.transactions, receiptCandidates, this.taxonomy);
+      enriched = enrichRes.changes;
+    }
+
     if (!this.demo && added.length > 0) {
       appendTransactionsJsonl(this.jsonlPath, added);
     }
     this.lastRefresh = new Date().toISOString();
     this._persist();
-    return { added, matchedRecurring, skipped, refreshedAt: this.lastRefresh };
+    return { added, matchedRecurring, enriched, skipped, refreshedAt: this.lastRefresh };
   }
 
   refreshFromInbox() {
@@ -278,7 +377,7 @@ export class FinanceStore {
   }
 
   importCsv(csvText) {
-    const rows = parseCsvExpenses(csvText, this.config, this.merchantCache);
+    const rows = parseCsvExpenses(csvText, this.config, this.merchantCache, this.taxonomy);
     const existingIds = new Set(this.state.transactions.map((t) => t.messageId).filter(Boolean));
     const added = [];
     for (const tx of rows) {
@@ -295,6 +394,7 @@ export class FinanceStore {
   }
 
   addItem(payload) {
+    const tag = String(payload.tag || 'personal').toLowerCase() === 'family' ? 'family' : 'personal';
     if (payload.kind === 'recurring') {
       const item = {
         id: `rec-${Date.now()}`,
@@ -303,6 +403,7 @@ export class FinanceStore {
         amount: Number(payload.amount) || 0,
         billingCycle: ['monthly', 'quarterly', 'yearly'].includes(payload.billingCycle) ? payload.billingCycle : 'monthly',
         priority: ['essential', 'temporary', 'personal'].includes(payload.priority) ? payload.priority : 'essential',
+        tag,
         dueDay: Math.min(28, Math.max(1, parseInt(payload.dueDay, 10) || 1)),
         account: String(payload.account || this.config.accounts?.[0] || 'Default Account'),
         paidMonths: payload.paid && payload.month ? [payload.month] : [],
@@ -318,11 +419,19 @@ export class FinanceStore {
     const amount = Number(payload.amount) || 0;
     if (!merchant || amount <= 0) throw new Error('Merchant and positive amount are required');
 
-    const autoCls = classifyExpense(merchant, this.config, this.merchantCache);
-    const category = payload.category || autoCls.category;
-    const subcategory = payload.subcategory !== undefined ? payload.subcategory : autoCls.subcategory;
+    const autoCls = classifyExpense(merchant, this.config, this.merchantCache, '', this.taxonomy, {
+      amount,
+      date,
+      tag: payload.tag || '',
+      history: this.state.transactions,
+    });
+    const category = payload.category
+      ? mapCanonicalNonRecurring(payload.category, { merchant, amount }, this.taxonomy)
+      : autoCls.category;
+    const subcategory = payload.subcategory !== undefined && payload.subcategory !== ''
+      ? String(payload.subcategory).toLowerCase()
+      : (payload.category ? classifySubcategory(category, { merchant, subcategory: '' }, this.taxonomy) : autoCls.subcategory);
 
-    // Learn merchant -> category mapping in local cache
     const k = merchantCacheKey(merchant);
     if (k && payload.category) {
       this.merchantCache[k] = { category, subcategory };
@@ -336,8 +445,10 @@ export class FinanceStore {
       amount: Math.round(amount * 100) / 100,
       category,
       subcategory,
+      tag: payload.tag ? tag : (autoCls.tag || 'personal'),
       account: String(payload.account || this.config.accounts?.[0] || 'Default Account'),
       source: 'manual',
+      manual: true,
     };
     this.state.transactions.push(tx);
     this._persist();
@@ -352,6 +463,7 @@ export class FinanceStore {
       if (patch.amount !== undefined && Number(patch.amount) > 0) rec.amount = Math.round(Number(patch.amount) * 100) / 100;
       if (patch.billingCycle && ['monthly', 'quarterly', 'yearly'].includes(patch.billingCycle)) rec.billingCycle = patch.billingCycle;
       if (patch.priority && ['essential', 'temporary', 'personal'].includes(patch.priority)) rec.priority = patch.priority;
+      if (patch.tag && ['personal', 'family'].includes(String(patch.tag).toLowerCase())) rec.tag = String(patch.tag).toLowerCase();
       if (patch.account !== undefined && String(patch.account).trim()) rec.account = String(patch.account).trim();
       this._persist();
       return rec;
@@ -362,9 +474,13 @@ export class FinanceStore {
       else if (patch.name !== undefined && String(patch.name).trim()) tx.merchant = String(patch.name).trim();
       if (patch.amount !== undefined && Number(patch.amount) > 0) tx.amount = Math.round(Number(patch.amount) * 100) / 100;
       if (patch.date && /^\d{4}-\d{2}-\d{2}$/.test(String(patch.date))) tx.date = String(patch.date);
-      if (patch.category !== undefined && String(patch.category).trim()) tx.category = String(patch.category).trim();
-      if (patch.subcategory !== undefined) tx.subcategory = String(patch.subcategory || '').trim();
+      if (patch.category !== undefined && String(patch.category).trim()) {
+        tx.category = mapCanonicalNonRecurring(patch.category, tx, this.taxonomy);
+      }
+      if (patch.subcategory !== undefined) tx.subcategory = String(patch.subcategory || '').trim().toLowerCase();
+      if (patch.tag && ['personal', 'family'].includes(String(patch.tag).toLowerCase())) tx.tag = String(patch.tag).toLowerCase();
       if (patch.account !== undefined && String(patch.account).trim()) tx.account = String(patch.account).trim();
+      tx.edited = true;
       this._persist();
       return tx;
     }
@@ -387,8 +503,8 @@ export class FinanceStore {
     return false;
   }
 
-  answerQuestion(question, ym, currencyOverride = '') {
-    const view = this.getMonthView(ym);
+  answerQuestion(question, ym, currencyOverride = '', { tag = 'all' } = {}) {
+    const view = this.getMonthView(ym, { tag });
     const q = String(question || '').trim();
     const lower = q.toLowerCase();
     const cur = (currencyOverride && CURRENCY_META[String(currencyOverride).toUpperCase()])
@@ -397,7 +513,6 @@ export class FinanceStore {
     const meta = CURRENCY_META[cur] || CURRENCY_META.INR;
     const fmt = (n) => `${meta.symbol}${Math.round(n).toLocaleString(meta.locale)}`;
 
-    // Support quick natural-language expense logging via Input Engine (e.g. "add ₹450 coffee")
     const addMatch = q.match(/^add\s+(?:₹|rs\.?|inr|s\$|a\$|c\$|aed|\$|€|£|¥)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s+(?:for\s+|at\s+)?(.+)$/i);
     if (addMatch) {
       const amount = parseFloat(addMatch[1].replace(/,/g, ''));
@@ -419,15 +534,21 @@ export class FinanceStore {
       .sort((a, b) => b.total - a.total);
 
     if (/travel|flight|cab|hotel|train|bus/.test(lower)) {
-      const travel = view.nonRecurringCategories.find((c) => c.key === 'Travel');
+      const travel = view.nonRecurringCategories.find((c) => c.key === 'travel');
       const subs = Object.entries(travel?.subcategories || {})
+        .filter(([, v]) => v > 0)
         .map(([k, v]) => `${k} ${fmt(v)}`)
         .join(', ');
       return `Travel spend in ${view.month} is ${fmt(travel?.total || 0)} across ${travel?.count || 0} transactions${subs ? ` (${subs})` : ''}.`;
     }
-    if (/recurring|subscription|fixed|rent|bill/.test(lower)) {
+    if (/recurring|subscription|fixed|rent|bill|allocation/.test(lower)) {
       const unpaid = view.recurring.filter((r) => !r.paid).map((r) => r.name);
-      return `Normalized recurring spend for ${view.month} is ${fmt(view.totals.recurring)}/mo (${fmt(view.totals.recurringPaid)} matched as paid).${unpaid.length ? ` Still expected: ${unpaid.join(', ')}.` : ' All recurring items matched.'}`;
+      return `Monthly recurring allocation for ${view.month} is ${fmt(view.totals.recurring)}/mo (${fmt(view.totals.recurringDailyAllocation)}/day; ${fmt(view.totals.recurringPaid)} debit-matched).${unpaid.length ? ` Still expected: ${unpaid.join(', ')}.` : ' All recurring items matched.'}`;
+    }
+    if (/family|personal/.test(lower)) {
+      const fam = this.getMonthView(view.month, { tag: 'family' });
+      const per = this.getMonthView(view.month, { tag: 'personal' });
+      return `In ${view.month}, personal spend is ${fmt(per.totals.combined)} (${fmt(per.totals.nonRecurring)} non-recurring) and family spend is ${fmt(fam.totals.combined)} (${fmt(fam.totals.nonRecurring)} non-recurring).`;
     }
     if (/trend|month|compare|history|mom|average/.test(lower)) {
       const avg = Math.round(view.monthlyHistory.reduce((s, h) => s + h.non_recurring, 0) / view.monthlyHistory.length);
@@ -437,6 +558,6 @@ export class FinanceStore {
       return `6-month average non-recurring spend is ${fmt(avg)}/mo. In ${view.month}, non-recurring spend is ${fmt(view.totals.nonRecurring)} (${sign}${fmt(Math.abs(delta))} vs ${prev?.month || 'prior month'}).`;
     }
     const topLine = topCats.slice(0, 3).map((c) => `${c.label} (${fmt(c.total)})`).join(', ');
-    return `In ${view.month}, total spend is ${fmt(view.totals.combined)}: ${fmt(view.totals.recurring)} recurring + ${fmt(view.totals.nonRecurring)} non-recurring. Top non-recurring categories: ${topLine || 'none yet'}.`;
+    return `In ${view.month}, total spend is ${fmt(view.totals.combined)} (${fmt(view.totals.dailyAllocation)}/day allocation): ${fmt(view.totals.recurring)} recurring + ${fmt(view.totals.nonRecurring)} non-recurring. Top non-recurring categories: ${topLine || 'none yet'}.`;
   }
 }

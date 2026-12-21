@@ -88,6 +88,13 @@ export function sanitizeAttachments(list) {
   }).filter((a) => a.name);
 }
 
+export const TIERS = ['auto', 'fast', 'think'];
+
+function normalizeTier(raw) {
+  const v = String(raw || 'auto').trim().toLowerCase();
+  return TIERS.includes(v) ? v : 'auto';
+}
+
 export class InputEngine {
   constructor({ store, provider, filePath = '', persist = false } = {}) {
     this.store = store;
@@ -143,26 +150,28 @@ export class InputEngine {
     return q ? { id: q.id, role: q.role, text: String(q.text || '').slice(0, 240) } : null;
   }
 
-  send({ text = '', replyTo = null, attachments = [], month = '', currency = '' } = {}) {
+  send({ text = '', replyTo = null, attachments = [], month = '', currency = '', tier = 'auto' } = {}) {
     const clean = String(text || '').trim().slice(0, 2000);
     const files = sanitizeAttachments(attachments);
     if (!clean && !files.length) throw new Error('Type a message or attach a receipt');
+    const resolvedTier = normalizeTier(tier);
     const message = {
       id: newId('msg'),
       role: 'user',
       text: clean,
+      tier: resolvedTier,
       quote: this._quoteFor(replyTo),
       attachments: files,
       status: 'sent',
       createdAt: new Date().toISOString(),
-      context: { month: String(month || ''), currency: String(currency || '') },
+      context: { month: String(month || ''), currency: String(currency || ''), tier: resolvedTier },
     };
     this.messages.push(message);
     this._save();
     return { message, job: this._start(message) };
   }
 
-  edit(id, { text, month, currency } = {}) {
+  edit(id, { text, month, currency, tier } = {}) {
     const message = this.find(id);
     if (!message || message.role !== 'user') return null;
     const clean = String(text ?? '').trim().slice(0, 2000);
@@ -172,6 +181,10 @@ export class InputEngine {
     message.editedAt = new Date().toISOString();
     if (month !== undefined) message.context.month = String(month || '');
     if (currency !== undefined) message.context.currency = String(currency || '');
+    if (tier !== undefined) {
+      message.tier = normalizeTier(tier);
+      message.context.tier = message.tier;
+    }
     message.status = 'sent';
     delete message.error;
     this._save();
@@ -222,6 +235,7 @@ export class InputEngine {
         id: newId('msg'),
         role: 'assistant',
         text: result.text,
+        tier: message.tier || 'auto',
         replyFor: message.id,
         quote: { id: message.id, role: 'user', text: (message.text || message.attachments?.[0]?.name || '').slice(0, 240) },
         backend: result.backend,
@@ -299,15 +313,17 @@ export class InputEngine {
       return { backend: 'local', text: this.budgetReport(view, fmt) };
     }
 
+    const tier = normalizeTier(message.tier || message.context?.tier);
     const local = () => this.store.answerQuestion(text, view.month, currency);
-    if (!this.provider.answer) return { backend: 'local', text: local() };
+    if (!this.provider.answer) return { backend: tier === 'auto' ? 'local' : `local · ${tier}`, text: local() };
 
-    this._stage(job, 'thinking', `${STAGES.thinking} ${this.provider.label}`);
+    const tierTag = tier === 'auto' ? '' : ` (${tier})`;
+    this._stage(job, 'thinking', `${STAGES.thinking} ${this.provider.label}${tierTag}`);
     const prompt = this.prompt(message, view, currency);
     try {
-      const answer = String(await this.provider.answer(prompt) || '').trim();
+      const answer = String(await this.provider.answer(prompt, { tier }) || '').trim();
       if (!answer) throw new Error(`${this.provider.label} returned an empty answer`);
-      return { backend: this.provider.kind, text: answer.slice(0, 4000) };
+      return { backend: tier === 'auto' ? this.provider.kind : `${this.provider.kind} · ${tier}`, text: answer.slice(0, 4000) };
     } catch (err) {
       if (this.provider.explicit) throw new Error(`${this.provider.label} did not answer. Tap Retry.`);
       return { backend: 'local-fallback', text: local() };
@@ -317,10 +333,13 @@ export class InputEngine {
   budgetReport(view, fmt) {
     const budgets = this.store.config.budgets || {};
     const rows = view.nonRecurringCategories
-      .filter((c) => Number(budgets[c.key]) > 0)
-      .map((c) => ({ label: c.label, spent: c.total, budget: Number(budgets[c.key]), pct: Math.round((c.total / Number(budgets[c.key])) * 100) }))
+      .filter((c) => Number(budgets[c.key] ?? budgets[c.label]) > 0)
+      .map((c) => {
+        const b = Number(budgets[c.key] ?? budgets[c.label]);
+        return { label: c.label, spent: c.total, budget: b, pct: Math.round((c.total / b) * 100) };
+      })
       .sort((a, b) => b.pct - a.pct);
-    if (!rows.length) return 'No budgets are set yet. Add a "budgets" map to config/finance.json, for example { "Food": 8000 }.';
+    if (!rows.length) return 'No budgets are set yet. Add a "budgets" map to config/finance.json, for example { "food": 6000 }.';
     const over = rows.filter((r) => r.spent > r.budget);
     const lines = rows.map((r) => `${r.label}: ${fmt(r.spent)} of ${fmt(r.budget)} (${r.pct}%)`);
     const lead = over.length

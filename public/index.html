@@ -52,6 +52,15 @@
   <main class="main-wrap">
     <section class="summary-strip" id="summary-strip" aria-label="Monthly totals"></section>
 
+    <div class="ledger-toolbar" aria-label="Ledger filters and sync status">
+      <div class="tag-filter" id="tag-filter" role="group" aria-label="Filter by personal or family">
+        <button type="button" class="tag-pill is-active" data-tag-filter="all" aria-pressed="true">All</button>
+        <button type="button" class="tag-pill" data-tag-filter="personal" aria-pressed="false">Personal</button>
+        <button type="button" class="tag-pill" data-tag-filter="family" aria-pressed="false">Family</button>
+      </div>
+      <div class="last-updated" id="last-updated" aria-live="polite">Last updated: not refreshed yet</div>
+    </div>
+
     <div class="ledger-grid">
       <section class="card" id="recurring-card">
         <div class="card-head">
@@ -132,6 +141,11 @@
               <span id="ie-history-count" class="ie-count hidden">0</span>
             </button>
             <span id="ie-backend-badge" class="ie-backend-badge">Local engine</span>
+            <div class="ie-tier-toggle" id="ie-tier-toggle" role="group" aria-label="Input Engine speed and depth">
+              <button type="button" class="ie-tier-btn is-active" data-ie-tier="auto" aria-pressed="true" title="Automatic routing (default)">Auto</button>
+              <button type="button" class="ie-tier-btn" data-ie-tier="fast" aria-pressed="false" title="Opt-in Fast response">Fast</button>
+              <button type="button" class="ie-tier-btn" data-ie-tier="think" aria-pressed="false" title="Opt-in Think deeper reasoning">Think</button>
+            </div>
           </div>
           <div class="ie-toolbar-right">
             <button id="ie-send-btn" type="submit" class="send-btn" aria-label="Send to Input Engine">Send</button>
@@ -190,13 +204,22 @@
       <label class="field-label" id="add-name-wrap">Merchant / Item Name
         <input id="add-name" class="field-input" type="text" required placeholder="e.g. Harbor Coffee Roasters or Fiber Broadband" />
       </label>
-      <div class="form-row" id="add-nr-fields">
-        <label class="field-label">Date
-          <input id="add-date" class="field-input" type="date" value="2026-12-07" />
+      <div class="form-row">
+        <label class="field-label">Tag
+          <select id="add-tag" class="field-input">
+            <option value="personal">Personal</option>
+            <option value="family">Family</option>
+          </select>
         </label>
         <label class="field-label">Account
           <select id="add-account" class="field-input"></select>
         </label>
+      </div>
+      <div class="form-row" id="add-nr-fields">
+        <label class="field-label">Date
+          <input id="add-date" class="field-input" type="date" value="2026-12-07" />
+        </label>
+        <div></div>
       </div>
       <div class="form-row hidden" id="add-rec-fields">
         <label class="field-label">Billing Cycle
@@ -218,6 +241,26 @@
         <button type="submit" class="btn-primary" id="add-submit-btn">Save to Ledger</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Custom In-App Refresh Confirmation Modal (zero native alert/confirm) -->
+  <dialog id="refresh-dialog" class="modal modal-compact">
+    <div class="modal-head">
+      <div>
+        <div class="eyebrow">BACKEND SYNC</div>
+        <h3>Refresh Ledger</h3>
+      </div>
+      <button class="icon-btn close-modal" data-close="refresh-dialog" aria-label="Close">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 4l8 8M12 4l-8 8"/></svg>
+      </button>
+    </div>
+    <div class="modal-body">
+      <p class="confirm-copy">Run deterministic email ingestion, 9-category and P2P UPI classification, zero-token receipt and ride-invoice enrichment, and lock-guarded ledger deduplication for the active inbox?</p>
+      <div class="modal-actions">
+        <button type="button" class="btn-secondary" data-close="refresh-dialog">Cancel</button>
+        <button type="button" class="btn-primary" id="refresh-confirm-btn">Refresh now</button>
+      </div>
+    </div>
   </dialog>
 
   <div id="toast" class="toast hidden" role="status"></div>

@@ -1,0 +1,288 @@
+{
+  "_about": "Canonical single source of truth for personal finance classification, 9-category taxonomy, P2P UPI cab heuristic with repeat-payee guard, multi-category cart priority, refund targeting, and selective account scoping.",
+  "version": 2,
+  "account_scope": {
+    "tracked_accounts": ["4012", "7821", "upi"],
+    "excluded_accounts": ["9901"],
+    "excluded_source_patterns": ["9901", "shared card", "family card"],
+    "skip_counterparty_patterns": ["pay later repayment", "credit card bill payment"],
+    "selective_account_scope": {
+      "allowed_categories": ["food", "shopping", "travel"],
+      "allowed_merchants": {
+        "food": ["swiggy", "zomato", "eatclub"],
+        "shopping": [
+          "blinkit", "zepto", "instamart", "swiggy instamart",
+          "flipkart minutes", "flipkart", "amazon", "amazon now"
+        ],
+        "travel": ["rapido", "uber", "ola"]
+      }
+    }
+  },
+  "tags": {
+    "allowed": ["personal", "family"],
+    "default": "personal",
+    "mixed_aggregate_resolves_to": "personal",
+    "family_keywords": ["family", "household", "parents", "sibling"]
+  },
+  "p2p_heuristic": {
+    "min_cab_amount_inr": 45,
+    "max_cab_amount_inr": 600,
+    "under_min_category": "food",
+    "under_min_subcategory": "offline",
+    "repeat_payee_min_count": 3,
+    "repeat_payee_window_days": 7,
+    "repeat_payee_category": "food",
+    "repeat_payee_subcategory": "offline",
+    "cab_category": "travel",
+    "cab_subcategory": "cab",
+    "over_threshold_category": "transfer",
+    "over_threshold_subcategory": "unclassified",
+    "exclude_counterparty_patterns": [],
+    "food_keywords": [
+      "swiggy", "zomato", "eatclub", "dominos", "mcdonald", "kfc",
+      "starbucks", "cafe", "coffee", "bakery", "bakes", "restaurant",
+      "bistro", "foods", "darshini", "biryani", "tea", "juice",
+      "sweets", "udupi", "grill", "kitchen", "mess", "canteen",
+      "dhaba", "tiffin", "snacks", "chats", "ice cream", "pizza",
+      "burger", "fruits"
+    ]
+  },
+  "variable_digital_patterns": [
+    "google cloud",
+    "googlecloud",
+    "openai api",
+    "anthropic api",
+    "gemini api",
+    "aws",
+    "cloudflare usage"
+  ],
+  "recurring_gym_patterns": [
+    "cult.fit",
+    "cultfit",
+    "gold's gym",
+    "anytime fitness",
+    "fitness club",
+    "fitness studio"
+  ],
+  "recurring_bill_categories": [
+    "bills",
+    "bills and subscriptions",
+    "housing",
+    "utilities",
+    "software",
+    "subscriptions",
+    "insurance"
+  ],
+  "non_recurring": {
+    "order": [
+      "digital",
+      "shopping",
+      "food",
+      "travel",
+      "health",
+      "house",
+      "education",
+      "entertainment",
+      "transfer"
+    ],
+    "labels": {
+      "digital": "Digital",
+      "shopping": "Shopping",
+      "food": "Food",
+      "travel": "Travel",
+      "health": "Health",
+      "house": "House",
+      "education": "Education",
+      "entertainment": "Entertainment",
+      "transfer": "Transfer"
+    },
+    "standard_subcategories": {
+      "shopping": ["electronics", "toiletries", "apparel", "groceries", "general"],
+      "food": ["online", "offline"],
+      "travel": ["cab", "train", "bus", "flight", "hotel"],
+      "health": ["medical", "salon"],
+      "transfer": ["family", "unclassified"]
+    },
+    "category_aliases": {
+      "digital": ["digital", "cloud", "api", "saas"],
+      "shopping": ["shopping", "groceries", "electronics", "retail"],
+      "food": ["food", "food and groceries", "dining"],
+      "travel": ["travel", "stay", "hotel", "transport", "transit", "commute", "cab", "taxi"],
+      "health": ["health", "medical", "fitness", "hygiene", "salon"],
+      "house": ["house", "home", "maintenance", "repairs"],
+      "education": ["education", "learning", "courses", "books"],
+      "entertainment": ["entertainment", "movies", "events"],
+      "transfer": ["transfer", "family", "miscellaneous", "other"]
+    },
+    "category_keywords": {
+      "digital": [
+        "google cloud", "googlecloud", "openai api", "anthropic api", "gemini api",
+        "aws", "vercel usage", "domain renewal", "google play"
+      ],
+      "shopping": [
+        "blinkit", "zepto", "instamart", "swiggy instamart", "bigbasket", "dunzo",
+        "flipkart minutes", "amazon now", "amazon", "flipkart", "myntra", "nykaa",
+        "ajio", "ikea", "uniqlo", "decathlon", "croma", "reliance digital",
+        "supermarket", "groceries", "grocery", "mart", "store", "mall"
+      ],
+      "food": [
+        "swiggy", "zomato", "eatclub", "deliveroo", "doordash", "ubereats",
+        "cafe", "coffee", "bakery", "restaurant", "dining", "lunch", "dinner",
+        "pizza", "bistro", "starbucks", "kitchen", "sweets", "biryani", "tiffin"
+      ],
+      "travel": [
+        "uber", "ola", "rapido", "namma yatri", "lyft", "taxi", "cab", "auto",
+        "petrol", "fuel", "fastag", "airline", "airways", "flight", "indigo",
+        "air india", "vistara", "akasa", "delta", "united", "lufthansa",
+        "irctc", "rail", "train", "metro", "amtrak", "eurostar", "vande bharat",
+        "bus", "redbus", "abhibus", "flixbus", "ksrtc",
+        "hotel", "marriott", "hilton", "airbnb", "stay", "resort", "oyo", "treebo", "booking.com"
+      ],
+      "health": [
+        "pharmacy", "apollo", "1mg", "medplus", "netmeds", "pharmeasy",
+        "clinic", "doctor", "dental", "dentist", "hospital", "lab", "diagnostic",
+        "medicine", "physio", "salon", "barber", "haircut", "grooming"
+      ],
+      "house": [
+        "plumber", "electrician", "carpenter", "urban company", "hardware",
+        "home repair", "appliance repair", "pest control", "cleaning service",
+        "house maintenance", "furniture"
+      ],
+      "education": [
+        "coursera", "udemy", "edx", "tuition", "university", "college",
+        "exam fee", "bookstore", "textbook", "course", "workshop", "certification"
+      ],
+      "entertainment": [
+        "cinema", "movie", "pvr", "inox", "bookmyshow", "theater", "concert",
+        "tickets", "museum", "bowling", "steam", "eventbrite", "festival"
+      ],
+      "transfer": []
+    },
+    "subcategory_rules": {
+      "shopping": [
+        {
+          "label": "electronics",
+          "keywords": [
+            "smart home", "wiz", "wipro", "echo dot", "pebble", "tracker", "fitness band",
+            "smartwatch", "smart watch", "adapter", "plug", "bulb", "smart plug", "smart bulb",
+            "charger", "cable", "usb", "usb-c", "dock", "earpods", "earbuds", "headphones",
+            "airpods", "mouse", "keyboard", "laptop", "croma", "reliance digital",
+            "electronics", "power bank", "powerbank", "router", "ssd", "hdd", "ram module",
+            "monitor", "webcam", "speaker", "alexa", "sensor", "extension board",
+            "trimmer", "led strip", "battery", "duracell", "anker", "desk lamp", "lamp"
+          ]
+        },
+        {
+          "label": "toiletries",
+          "keywords": [
+            "nykaa", "toiletries", "soap", "shampoo", "conditioner", "toothpaste",
+            "toothbrush", "skincare", "sunscreen", "moisturizer", "facewash", "face wash",
+            "deodorant", "perfume", "body wash", "lotion", "serum", "razor", "shaving",
+            "hygiene", "sanitizer", "handwash", "tissue", "detergent", "dishwasher", "mouthwash"
+          ]
+        },
+        {
+          "label": "apparel",
+          "keywords": [
+            "myntra", "ajio", "zara", "h&m", "uniqlo", "westside", "decathlon",
+            "apparel", "clothing", "shirt", "t-shirt", "tshirt", "pant", "pants",
+            "jeans", "trouser", "shorts", "jacket", "hoodie", "sweater", "kurta",
+            "shoe", "shoes", "sneaker", "sandal", "slipper", "socks", "backpack",
+            "wallet", "sunglasses", "footwear"
+          ]
+        },
+        {
+          "label": "groceries",
+          "keywords": [
+            "instamart", "blinkit", "zepto", "bigbasket", "dunzo", "flipkart minutes",
+            "amazon now", "minutes", "milk", "dairy", "curd", "paneer", "bread", "eggs",
+            "butter", "cheese", "fruits", "fruit", "vegetable", "vegetables", "onion",
+            "tomato", "potato", "rice", "atta", "flour", "dal", "oil", "sugar", "salt",
+            "masala", "spice", "biscuit", "chips", "snacks", "chocolate", "noodles",
+            "pasta", "oats", "protein", "whey", "chicken", "meat", "fish",
+            "supermarket", "provision", "groceries", "grocery", "mart", "water", "cereal"
+          ]
+        },
+        {
+          "label": "general",
+          "fallback": true
+        }
+      ],
+      "food": [
+        {
+          "label": "online",
+          "keywords": ["swiggy", "zomato", "eatclub", "deliveroo", "doordash", "ubereats", "online"]
+        },
+        {
+          "label": "offline",
+          "fallback": true
+        }
+      ],
+      "travel": [
+        {
+          "label": "flight",
+          "keywords": ["indigo", "air india", "akasa", "vistara", "spicejet", "delta", "united", "lufthansa", "flight", "airline", "airways", "airport"]
+        },
+        {
+          "label": "train",
+          "keywords": ["irctc", "rail", "train", "metro", "amtrak", "eurostar", "vande bharat"]
+        },
+        {
+          "label": "bus",
+          "keywords": ["redbus", "abhibus", "flixbus", "ksrtc", "bus", "coach", "travels"]
+        },
+        {
+          "label": "hotel",
+          "keywords": ["booking.com", "agoda", "oyo", "airbnb", "hotel", "marriott", "hilton", "stays", "stay", "resort", "treebo", "lodge"]
+        },
+        {
+          "label": "cab",
+          "keywords": [
+            "uber", "ola", "rapido", "namma yatri", "lyft", "taxi", "auto", "cab",
+            "ride", "petrol", "fuel", "fastag", "shell", "toll", "parking"
+          ],
+          "fallback": true
+        }
+      ],
+      "health": [
+        {
+          "label": "salon",
+          "keywords": ["salon", "haircut", "barber", "grooming", "parlour", "parlor"]
+        },
+        {
+          "label": "medical",
+          "keywords": [
+            "apollo", "1mg", "medplus", "netmeds", "pharmeasy", "pharma", "pharmacy",
+            "clinic", "hospital", "doctor", "lab", "diagnostic", "dental", "dentist",
+            "physio", "medical", "health", "medicine"
+          ],
+          "fallback": true
+        }
+      ],
+      "transfer": [
+        {
+          "label": "family",
+          "keywords": ["family", "household", "parents", "sibling"]
+        },
+        {
+          "label": "unclassified",
+          "fallback": true
+        }
+      ]
+    },
+    "refund_category_rules": [
+      { "category": "digital", "subcategory": "", "keywords": ["google", "google play", "google cloud", "vercel", "openai", "anthropic"] },
+      { "category": "food", "subcategory": "online", "keywords": ["swiggy", "zomato", "eatclub"] },
+      { "category": "travel", "subcategory": "cab", "keywords": ["uber", "ola", "rapido"] },
+      { "category": "travel", "subcategory": "train", "keywords": ["irctc"] },
+      { "category": "travel", "subcategory": "flight", "keywords": ["indigo", "air india", "akasa", "makemytrip", "cleartrip"] },
+      { "category": "travel", "subcategory": "bus", "keywords": ["redbus", "abhibus"] },
+      { "category": "travel", "subcategory": "hotel", "keywords": ["airbnb", "agoda", "booking.com", "oyo"] },
+      { "category": "health", "subcategory": "medical", "keywords": ["apollo", "1mg", "medplus", "hospital", "clinic"] },
+      { "category": "shopping", "subcategory": "general", "fallback": true }
+    ]
+  },
+  "recurring": {
+    "categories": ["Housing", "Utilities", "Software", "Subscriptions", "Insurance"]
+  }
+}

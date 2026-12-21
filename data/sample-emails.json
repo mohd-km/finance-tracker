@@ -10,8 +10,8 @@
     "messageId": "msg-inbox-9002",
     "date": "2026-12-07",
     "sender": "alerts@examplebank.in",
-    "subject": "UPI debit alert: INR 640 at City Uber Cab",
-    "snippet": "A payment of ₹640.00 at City Uber Cab was debited from account ending 4012."
+    "subject": "UPI debit alert: INR 240 to Driver Auto Service",
+    "snippet": "A payment of ₹240.00 to Driver Auto Service was debited from account ending 4012."
   },
   {
     "messageId": "msg-inbox-9003",
@@ -26,5 +26,21 @@
     "sender": "security@examplebank.in",
     "subject": "Your one-time password (OTP) is 482910",
     "snippet": "Use verification code 482910 to approve INR 25,000.00. Do not share this OTP."
+  },
+  {
+    "messageId": "rcpt-9005",
+    "kind": "receipt",
+    "date": "2026-12-07",
+    "sender": "noreply@instamart.in",
+    "subject": "Swiggy Instamart order delivered: Wipro Smart Plug + Amul Milk",
+    "snippet": "Grand Total Rs. 682.00. Items: Wipro Smart Plug, Amul Taaza Milk 500ml."
+  },
+  {
+    "messageId": "rcpt-9006",
+    "kind": "ride-invoice",
+    "date": "2026-12-02",
+    "sender": "uber.india@uber.com",
+    "subject": "Your Uber Go trip receipt",
+    "snippet": "Total ₹680.00. Trip from Indiranagar to Airport Terminal 2."
   }
 ]
