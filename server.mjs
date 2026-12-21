@@ -125,13 +125,15 @@ export function createServer({ demo = process.env.FINANCE_DEMO === '1', env = pr
 
       if (pathname === '/api/finance' && req.method === 'GET') {
         const month = url.searchParams.get('month') || '';
-        return sendJson(res, 200, store.getMonthView(month));
+        const tag = url.searchParams.get('tag') || 'all';
+        return sendJson(res, 200, store.getMonthView(month, { tag }));
       }
 
       if (pathname === '/api/finance/refresh' && req.method === 'POST') {
         const month = url.searchParams.get('month') || '';
+        const tag = url.searchParams.get('tag') || 'all';
         const report = store.refreshFromInbox();
-        return sendJson(res, 200, { report, view: store.getMonthView(month) });
+        return sendJson(res, 200, { report, view: store.getMonthView(month, { tag }) });
       }
 
       if (pathname === '/api/finance/parse-email' && req.method === 'POST') {

@@ -1,22 +1,27 @@
 const SYMBOLS = { INR: '₹', USD: '$', EUR: '€', GBP: '£', SGD: 'S$', AED: 'AED ', AUD: 'A$', CAD: 'C$', JPY: '¥' };
 const LOCALES = { INR: 'en-IN', USD: 'en-US', EUR: 'en-US', GBP: 'en-GB', SGD: 'en-SG', AED: 'en-AE', AUD: 'en-AU', CAD: 'en-CA', JPY: 'ja-JP' };
 const CURRENCY_STORAGE_KEY = 'mkm_finance_currency';
+const TIER_STORAGE_KEY = 'mkm_finance_ie_tier';
 const COLORS = {
   Housing: '#1e3a5f',
   Utilities: '#0f766e',
   Software: '#0369a1',
   Subscriptions: '#b45309',
   Insurance: '#4b5563',
-  Food: '#0f766e',
-  Shopping: '#1e3a5f',
-  Travel: '#0369a1',
-  Health: '#15803d',
-  Entertainment: '#b45309',
-  Miscellaneous: '#78716c',
+  digital: '#0369a1',
+  shopping: '#1e3a5f',
+  food: '#0f766e',
+  travel: '#0d9488',
+  health: '#15803d',
+  house: '#92400e',
+  education: '#4338ca',
+  entertainment: '#b45309',
+  transfer: '#78716c',
 };
 
 let currentView = null;
 let currentMonth = '';
+let currentTag = 'all';
 let displayCurrency = 'INR';
 
 function loadSavedCurrency() {
@@ -88,6 +93,18 @@ async function api(path, opts = {}) {
   return data;
 }
 
+function fmtUpdated(iso) {
+  if (!iso) return 'Last updated: not refreshed yet';
+  try {
+    const dt = new Date(iso);
+    if (Number.isNaN(dt.getTime())) return 'Last updated: just now';
+    const label = dt.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    return `Last updated: ${label}`;
+  } catch {
+    return 'Last updated: just now';
+  }
+}
+
 function renderSummary(view) {
   const paidPct = view.totals.recurring > 0
     ? Math.round((view.totals.recurringPaid / view.totals.recurring) * 100)
@@ -97,17 +114,20 @@ function renderSummary(view) {
   const deltaLabel = prev
     ? `${delta >= 0 ? '+' : '-'}${fmtMoney(Math.abs(delta))} vs ${fmtMonth(prev.month)}`
     : '6-month trend active';
+  const recDaily = view.totals.recurringDailyAllocation ?? Math.round(view.totals.recurring / 30);
+  const totalDaily = view.totals.dailyAllocation ?? Math.round(recDaily + (view.totals.nonRecurring / (view.totals.daysInMonth || 30)));
+  const enrichedCount = view.stats?.classification?.enriched || 0;
 
   $('summary-strip').innerHTML = `
     <div class="stat-tile">
       <div class="stat-label">Total Monthly Spend</div>
       <div class="stat-value">${fmtMoney(view.totals.combined)}</div>
-      <div class="stat-sub">${fmtMonth(view.month)} combined</div>
+      <div class="stat-sub">${fmtMoney(totalDaily)}/day allocation · ${fmtMonth(view.month)}</div>
     </div>
     <div class="stat-tile">
-      <div class="stat-label">Recurring (Normalized)</div>
+      <div class="stat-label">Recurring (Allocated)</div>
       <div class="stat-value">${fmtMoney(view.totals.recurring)}</div>
-      <div class="stat-sub">${paidPct}% debit-matched</div>
+      <div class="stat-sub">${fmtMoney(recDaily)}/day · ${paidPct}% matched</div>
     </div>
     <div class="stat-tile">
       <div class="stat-label">Non-Recurring</div>
@@ -117,9 +137,12 @@ function renderSummary(view) {
     <div class="stat-tile">
       <div class="stat-label">Transactions</div>
       <div class="stat-value">${view.transactions.length}</div>
-      <div class="stat-sub">Deduplicated by message ID</div>
+      <div class="stat-sub">${enrichedCount ? `${enrichedCount} receipt-enriched · deduped` : 'Deduplicated by message ID'}</div>
     </div>
   `;
+
+  const lu = $('last-updated');
+  if (lu) lu.textContent = fmtUpdated(view.lastUpdated || view.lastRefresh);
 }
 
 function renderRecurring(view) {
@@ -132,24 +155,29 @@ function renderRecurring(view) {
   const html = [...groups.entries()].map(([cat, items], idx) => {
     const sum = items.reduce((s, x) => s + x.monthlyAmount, 0);
     const color = COLORS[cat] || '#334155';
-    const rows = items.map((it) => `
+    const rows = items.map((it) => {
+      const tag = it.tag === 'family' ? 'family' : 'personal';
+      const daily = it.dailyAllocation ?? Math.round(it.monthlyAmount / 30);
+      return `
       <div class="tx-row">
         <div class="tx-main">
           <div class="tx-name">${esc(it.name)}</div>
           <div class="tx-sub">
-            <span class="badge badge-cycle">${esc(it.billingCycle)}</span>
+            <span class="badge badge-cat">${esc(it.billingCycle)}</span>
             <span class="badge ${it.paid ? 'badge-paid' : 'badge-due'}">${it.paid ? 'Matched' : 'Expected'}</span>
+            <span class="badge ${tag === 'family' ? 'badge-tag-family' : 'badge-tag'}">${esc(tag)}</span>
             <span>${esc(it.priority)}</span>
             <span>${esc(it.account)}</span>
           </div>
         </div>
         <div class="tx-right">
-          <span>${fmtMoney(it.monthlyAmount)}/mo</span>
-          <button class="del-btn" data-edit-rec="${esc(it.id)}" title="Edit">✎</button>
+          <span>${fmtMoney(it.monthlyAmount)}/mo <span class="tx-alloc">(${fmtMoney(daily)}/d)</span></span>
+          <button class="del-btn" data-edit-rec="${esc(it.id)}" title="Edit">Edit</button>
           <button class="del-btn" data-del="${esc(it.id)}" title="Delete">×</button>
         </div>
       </div>
-    `).join('');
+    `;
+    }).join('');
     return `
       <details class="group-details" ${idx < 2 ? 'open' : ''}>
         <summary class="group-summary">
@@ -160,7 +188,7 @@ function renderRecurring(view) {
       </details>
     `;
   }).join('');
-  $('recurring-list').innerHTML = html || '<p class="group-meta">No recurring items yet.</p>';
+  $('recurring-list').innerHTML = html || '<p class="group-meta">No recurring items match this filter.</p>';
 }
 
 function renderNonRecurring(view) {
@@ -168,27 +196,33 @@ function renderNonRecurring(view) {
   const activeCats = view.nonRecurringCategories.filter((c) => c.count > 0);
   const html = activeCats.map((cat, idx) => {
     const color = COLORS[cat.key] || '#334155';
-    const subEntries = Object.entries(cat.subcategories || {});
+    const subEntries = Object.entries(cat.subcategories || {}).filter(([, v]) => v > 0);
     const subBar = subEntries.length
       ? `<div class="sub-pills">${subEntries.map(([k, v]) => `<span class="sub-pill">${esc(k)}: ${fmtMoney(v)}</span>`).join('')}</div>`
       : '';
-    const rows = cat.items.map((tx) => `
+    const rows = cat.items.map((tx) => {
+      const tag = tx.tag === 'family' ? 'family' : 'personal';
+      const title = tx.item ? `${tx.merchant} · ${tx.item}` : tx.merchant;
+      return `
       <div class="tx-row">
         <div class="tx-main">
-          <div class="tx-name">${esc(tx.merchant)}</div>
+          <div class="tx-name">${esc(title)}</div>
           <div class="tx-sub">
             <span>${esc(tx.date)}</span>
-            ${tx.subcategory ? `<span class="badge badge-cycle">${esc(tx.subcategory)}</span>` : ''}
+            ${tx.subcategory ? `<span class="badge badge-cat">${esc(tx.subcategory)}</span>` : ''}
+            <span class="badge ${tag === 'family' ? 'badge-tag-family' : 'badge-tag'}">${esc(tag)}</span>
+            ${tx.enriched_by ? `<span class="badge badge-enriched">${esc(tx.enriched_by)}</span>` : ''}
             <span>${esc(tx.account)}</span>
           </div>
         </div>
         <div class="tx-right">
-          <span>${fmtMoney(tx.amount)}</span>
-          <button class="del-btn" data-edit-tx="${esc(tx.id)}" title="Edit">✎</button>
+          <span>${tx.direction === 'refund' ? '-' : ''}${fmtMoney(tx.amount)}</span>
+          <button class="del-btn" data-edit-tx="${esc(tx.id)}" title="Edit">Edit</button>
           <button class="del-btn" data-del="${esc(tx.id)}" title="Delete">×</button>
         </div>
       </div>
-    `).join('');
+    `;
+    }).join('');
     return `
       <details class="group-details" ${idx < 2 ? 'open' : ''}>
         <summary class="group-summary">
@@ -199,7 +233,7 @@ function renderNonRecurring(view) {
       </details>
     `;
   }).join('');
-  $('nonrecurring-list').innerHTML = html || '<p class="group-meta">No non-recurring spend recorded for this month.</p>';
+  $('nonrecurring-list').innerHTML = html || '<p class="group-meta">No non-recurring spend matches this filter.</p>';
 }
 
 function renderDonutSvg(segments, total) {
@@ -225,28 +259,38 @@ function renderDonutSvg(segments, total) {
 function renderMomSvg(history) {
   const maxVal = Math.max(100, ...history.map((h) => Math.max(h.recurring, h.non_recurring)));
   const w = 640;
-  const h = 175;
-  const padL = 36;
+  const h = 185;
+  const padL = 56;
   const padB = 26;
-  const chartH = h - padB - 16;
+  const padT = 16;
+  const chartH = h - padB - padT;
   const groupW = (w - padL - 12) / history.length;
+
+  const gridLines = [0, 0.5, 1].map((frac) => {
+    const y = padT + Math.round(chartH * (1 - frac));
+    const val = Math.round(maxVal * frac);
+    return `
+      <line x1="${padL}" y1="${y}" x2="${w - 8}" y2="${y}" stroke="${frac === 0 ? '#d4d4d0' : '#ecece9'}" stroke-dasharray="${frac === 0 ? '' : '3 3'}" />
+      <text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-size="10" fill="#666">${esc(fmtMoney(val))}</text>
+    `;
+  }).join('');
 
   const bars = history.map((item, i) => {
     const gx = padL + i * groupW + 10;
     const rH = Math.round((item.recurring / maxVal) * chartH);
     const nH = Math.round((item.non_recurring / maxVal) * chartH);
-    const rY = 16 + chartH - rH;
-    const nY = 16 + chartH - nH;
+    const rY = padT + chartH - rH;
+    const nY = padT + chartH - nH;
     return `
-      <rect x="${gx}" y="${rY}" width="24" height="${rH}" rx="4" fill="#1e3a5f"><title>${esc(item.month)} Recurring: ${esc(fmtMoney(item.recurring))}</title></rect>
-      <rect x="${gx + 28}" y="${nY}" width="24" height="${nH}" rx="4" fill="#0f766e"><title>${esc(item.month)} Non-Recurring: ${esc(fmtMoney(item.non_recurring))}</title></rect>
-      <text x="${gx + 26}" y="${h - 8}" text-anchor="middle" font-size="11" fill="#666">${esc(item.month.slice(5))}/${esc(item.month.slice(2, 4))}</text>
+      <rect x="${gx}" y="${rY}" width="22" height="${rH}" rx="4" fill="#1e3a5f"><title>${esc(item.month)} Recurring: ${esc(fmtMoney(item.recurring))}</title></rect>
+      <rect x="${gx + 26}" y="${nY}" width="22" height="${nH}" rx="4" fill="#0f766e"><title>${esc(item.month)} Non-Recurring: ${esc(fmtMoney(item.non_recurring))}</title></rect>
+      <text x="${gx + 24}" y="${h - 8}" text-anchor="middle" font-size="11" fill="#666">${esc(item.month.slice(5))}/${esc(item.month.slice(2, 4))}</text>
     `;
   }).join('');
 
   return `
-    <svg viewBox="0 0 ${w} ${h}" width="100%" height="175" role="img" aria-label="6-month comparison">
-      <line x1="${padL}" y1="${16 + chartH}" x2="${w - 8}" y2="${16 + chartH}" stroke="#e5e5e3" />
+    <svg viewBox="0 0 ${w} ${h}" width="100%" height="185" role="img" aria-label="6-month comparison">
+      ${gridLines}
       ${bars}
     </svg>
   `;
@@ -293,13 +337,13 @@ function renderStatsContent(view) {
   const st = view.stats || {};
   const recShare = st.recurringSharePct ?? (view.totals.combined > 0 ? Math.round((view.totals.recurring / view.totals.combined) * 100) : 0);
   const nrShare = st.nonRecurringSharePct ?? Math.max(0, 100 - recShare);
-  const dailyAvg = st.dailyAverage ?? 0;
-  const activeDays = st.activeSpendDays ?? 0;
+  const dailyAlloc = st.totalDailyAllocation ?? view.totals.dailyAllocation ?? 0;
+  const recDaily = st.recurringDailyAllocation ?? view.totals.recurringDailyAllocation ?? 0;
   const peak = st.peakDay;
   const topCat = st.topCategory;
   const sixAvg = st.sixMonthAvgNonRecurring ?? 0;
   const momDelta = st.momDelta ?? 0;
-  const cls = st.classification || { deterministic: 0, fallback: 0, manual: 0, deterministicPct: 100 };
+  const cls = st.classification || { deterministic: 0, enriched: 0, fallback: 0, manual: 0, deterministicPct: 100 };
 
   const legend = (segs) => segs.map((s) => `
     <div class="legend-row">
@@ -316,9 +360,9 @@ function renderStatsContent(view) {
         <div class="stat-sub">Monthly spend split</div>
       </div>
       <div class="stats-kpi">
-        <div class="stat-label">Daily Average</div>
-        <div class="stats-kpi-val">${fmtMoney(dailyAvg)}</div>
-        <div class="stat-sub">Across ${activeDays} active ${activeDays === 1 ? 'day' : 'days'}</div>
+        <div class="stat-label">Daily Allocation</div>
+        <div class="stats-kpi-val">${fmtMoney(dailyAlloc)}/d</div>
+        <div class="stat-sub">Recurring ${fmtMoney(recDaily)}/d (30d)</div>
       </div>
       <div class="stats-kpi">
         <div class="stat-label">Peak Spend Day</div>
@@ -333,7 +377,7 @@ function renderStatsContent(view) {
     </div>
     <div class="stats-footnote">
       <span><strong>6-mo non-recurring avg:</strong> ${fmtMoney(sixAvg)}/mo (${momDelta >= 0 ? '+' : '-'}${fmtMoney(Math.abs(momDelta))} MoM)</span>
-      <span><strong>Classification:</strong> ${cls.deterministicPct}% deterministic (${cls.deterministic} rules/cache${cls.manual ? `, ${cls.manual} manual` : ''}${cls.fallback ? `, ${cls.fallback} fallback` : ''})</span>
+      <span><strong>Classification:</strong> ${cls.deterministicPct}% deterministic (${cls.deterministic} rules/cache${cls.enriched ? `, ${cls.enriched} enriched` : ''}${cls.manual ? `, ${cls.manual} manual` : ''}${cls.fallback ? `, ${cls.fallback} fallback` : ''})</span>
     </div>
     <div class="charts-grid">
       <div class="chart-box">
@@ -415,11 +459,13 @@ function openAddModal(editItem = null, kind = 'non-recurring') {
   if (editItem) {
     $('add-amount').value = String(editItem.amount);
     $('add-category').value = editItem.category || $('add-category').value;
+    $('add-tag').value = editItem.tag === 'family' ? 'family' : 'personal';
     populateAddSubcategories();
     if (kind === 'recurring') {
       $('add-name').value = editItem.name || '';
       $('add-cycle').value = editItem.billingCycle || 'monthly';
       $('add-priority').value = editItem.priority || 'essential';
+      if (editItem.account) $('add-account').value = editItem.account;
     } else {
       $('add-name').value = editItem.merchant || '';
       $('add-date').value = editItem.date || `${currentMonth}-07`;
@@ -429,6 +475,7 @@ function openAddModal(editItem = null, kind = 'non-recurring') {
   } else {
     $('add-name').value = '';
     $('add-amount').value = '';
+    $('add-tag').value = currentTag === 'family' ? 'family' : 'personal';
     $('add-date').value = `${currentMonth || '2026-12'}-07`;
   }
   $('add-dialog').showModal();
@@ -469,7 +516,10 @@ function renderAll(view) {
 }
 
 async function loadMonth(ym = '') {
-  const q = ym ? `?month=${encodeURIComponent(ym)}` : '';
+  const params = new URLSearchParams();
+  if (ym) params.set('month', ym);
+  if (currentTag && currentTag !== 'all') params.set('tag', currentTag);
+  const q = params.toString() ? `?${params.toString()}` : '';
   const view = await api(`/api/finance${q}`);
   if (!currentView) {
     const saved = loadSavedCurrency();
@@ -529,6 +579,7 @@ $('add-form').addEventListener('submit', async (e) => {
     date: $('add-date').value,
     category: $('add-category').value,
     subcategory: kind === 'non-recurring' ? $('add-subcategory').value : '',
+    tag: $('add-tag').value,
     account: $('add-account').value,
     billingCycle: $('add-cycle').value,
     priority: $('add-priority').value,
@@ -537,34 +588,63 @@ $('add-form').addEventListener('submit', async (e) => {
   const res = editId
     ? await api(`/api/finance/items/${encodeURIComponent(editId)}`, { method: 'PATCH', body: JSON.stringify(payload) })
     : await api('/api/finance/items', { method: 'POST', body: JSON.stringify(payload) });
-  renderAll(res.view);
+  await loadMonth(currentMonth);
   $('add-dialog').close();
   showToast(editId ? `Updated ${payload.name}` : `Saved ${payload.name}`);
 });
 
-$('refresh-btn').addEventListener('click', async () => {
+document.querySelectorAll('[data-tag-filter]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    currentTag = btn.getAttribute('data-tag-filter') || 'all';
+    document.querySelectorAll('[data-tag-filter]').forEach((b) => {
+      const on = b === btn;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    loadMonth(currentMonth);
+  });
+});
+
+$('refresh-btn').addEventListener('click', () => {
+  $('refresh-dialog').showModal();
+});
+
+$('refresh-confirm-btn').addEventListener('click', async () => {
+  $('refresh-dialog').close();
   const btn = $('refresh-btn');
   btn.classList.add('spinning');
   try {
+    const params = new URLSearchParams({ month: currentMonth });
+    if (currentTag !== 'all') params.set('tag', currentTag);
     const [res] = await Promise.all([
-      api(`/api/finance/refresh?month=${encodeURIComponent(currentMonth)}`, { method: 'POST' }),
-      new Promise((r) => setTimeout(r, 700)),
+      api(`/api/finance/refresh?${params.toString()}`, { method: 'POST' }),
+      new Promise((r) => setTimeout(r, 500)),
     ]);
     renderAll(res.view);
-    const { added, matchedRecurring } = res.report;
-    const msg = added.length || matchedRecurring.length
-      ? `Ledger refreshed: ${added.length} new, ${matchedRecurring.length} recurring matched`
-      : 'Ledger up to date';
-    showToast(msg);
+    const { added, matchedRecurring, enriched = [] } = res.report;
+    const parts = [];
+    if (added.length) parts.push(`${added.length} new`);
+    if (matchedRecurring.length) parts.push(`${matchedRecurring.length} recurring matched`);
+    if (enriched.length) parts.push(`${enriched.length} enriched`);
+    showToast(parts.length ? `Ledger refreshed: ${parts.join(', ')}` : 'Ledger up to date');
   } finally {
     btn.classList.remove('spinning');
   }
 });
 
-// Unified Input Engine state
+function loadSavedTier() {
+  try {
+    const t = localStorage.getItem(TIER_STORAGE_KEY);
+    if (['auto', 'fast', 'think'].includes(t)) return t;
+  } catch { /* ignore */ }
+  return 'auto';
+}
+
+// Unified Input Engine state (Option A: Auto + opt-in Fast/Think toggle)
 const ie = {
   messages: [],
   backendLabel: 'Local engine',
+  tier: loadSavedTier(),
   replyTo: null,      // { id, role, text }
   editingId: null,    // user message id
   attachments: [],    // [{ name, type, size, text?, dataUrl? }]
@@ -573,6 +653,23 @@ const ie = {
   clearTimer: null,
   historyOpen: false,
 };
+
+function syncTierButtons() {
+  document.querySelectorAll('[data-ie-tier]').forEach((btn) => {
+    const on = btn.getAttribute('data-ie-tier') === ie.tier;
+    btn.classList.toggle('is-active', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+}
+
+document.querySelectorAll('[data-ie-tier]').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    ie.tier = btn.getAttribute('data-ie-tier') || 'auto';
+    try { localStorage.setItem(TIER_STORAGE_KEY, ie.tier); } catch { /* ignore */ }
+    syncTierButtons();
+  });
+});
+syncTierButtons();
 
 function syncHistoryBottom() {
   const dock = $('composer-dock');
@@ -981,13 +1078,13 @@ $('chat-form').addEventListener('submit', async (e) => {
     if (editingId) {
       res = await api(`/api/input/messages/${encodeURIComponent(editingId)}`, {
         method: 'PATCH',
-        body: JSON.stringify({ text: q, month: currentMonth, currency: displayCurrency }),
+        body: JSON.stringify({ text: q, month: currentMonth, currency: displayCurrency, tier: ie.tier }),
       });
       ie.messages = ie.messages.filter((m) => m.replyFor !== editingId);
     } else {
       res = await api('/api/input/messages', {
         method: 'POST',
-        body: JSON.stringify({ text: q, replyTo, attachments, month: currentMonth, currency: displayCurrency }),
+        body: JSON.stringify({ text: q, replyTo, attachments, month: currentMonth, currency: displayCurrency, tier: ie.tier }),
       });
     }
     if (res.label) ie.backendLabel = res.label;

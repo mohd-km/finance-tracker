@@ -61,7 +61,25 @@ button, input, select, textarea { font-family: inherit; font-size: 14px; }
 
 .main-wrap { max-width: 1120px; margin: 0 auto; padding: 18px 20px; }
 .summary-strip {
-  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 18px;
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px;
+}
+.ledger-toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 10px; margin-bottom: 14px;
+}
+.tag-filter {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 3px; border-radius: 999px; border: 1px solid var(--line); background: #fff;
+}
+.tag-pill {
+  height: 26px; padding: 0 11px; border-radius: 999px; border: 0; background: transparent;
+  color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer;
+  transition: background-color .14s, color .14s;
+}
+.tag-pill:hover { color: var(--ink); }
+.tag-pill.is-active { background: var(--ink); color: #fff; }
+.last-updated {
+  margin-left: auto; text-align: right; font-size: 12px; color: var(--muted); font-weight: 500;
 }
 .stat-tile {
   background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px;
@@ -95,10 +113,18 @@ button, input, select, textarea { font-family: inherit; font-size: 14px; }
 .tx-main { min-width: 0; }
 .tx-name { font-weight: 500; color: var(--ink); }
 .tx-sub { font-size: 11.5px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.badge { font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); }
+.badge {
+  display: inline-flex; align-items: center; font-size: 10.5px; font-weight: 600;
+  padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line);
+  background: #f4f4f2; color: #374151; text-transform: capitalize;
+}
 .badge-paid { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
 .badge-due { background: #fffbeb; color: #b45309; border-color: #fde68a; }
-.badge-cycle { background: #f4f4f2; color: #444; }
+.badge-cycle, .badge-cat { background: #f4f4f2; color: #374151; border-color: var(--line); }
+.badge-tag { background: #f8fafc; color: #334155; border-color: #cbd5e1; }
+.badge-tag-family { background: #fef3c7; color: #92400e; border-color: #fde68a; }
+.badge-enriched { background: var(--accent-soft); color: var(--accent); border-color: #99f6e4; }
+.tx-alloc { font-size: 11px; font-weight: 500; color: var(--muted); }
 .tx-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; font-weight: 600; }
 .del-btn { border: 0; background: transparent; color: #888; cursor: pointer; font-size: 13px; padding: 2px 4px; }
 .del-btn:hover { color: #b91c1c; }
@@ -303,6 +329,19 @@ body.history-open .ie-preview { display: none !important; }
   padding: 2px 8px; border-radius: 999px; background: #f4f4f2;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px;
 }
+.ie-tier-toggle {
+  display: inline-flex; align-items: center; gap: 2px;
+  padding: 2px; border-radius: 999px; border: 1px solid var(--line); background: #fff;
+}
+.ie-tier-btn {
+  height: 26px; padding: 0 9px; border-radius: 999px; border: 0; background: transparent;
+  color: var(--muted); font-size: 11.5px; font-weight: 600; cursor: pointer;
+  transition: background-color .14s, color .14s;
+}
+.ie-tier-btn:hover { color: var(--ink); }
+.ie-tier-btn.is-active { background: var(--ink); color: #fff; }
+.ie-tier-btn[data-ie-tier="fast"].is-active { background: #b45309; color: #fff; }
+.ie-tier-btn[data-ie-tier="think"].is-active { background: var(--navy); color: #fff; }
 .send-btn {
   height: 36px; padding: 0 18px; border-radius: 999px; border: 0;
   background: var(--ink); color: #fff; font-weight: 600; cursor: pointer;
@@ -314,6 +353,8 @@ body.history-open .ie-preview { display: none !important; }
   width: min(740px, calc(100vw - 24px)); border: 1px solid var(--line);
   border-radius: 16px; padding: 0; box-shadow: 0 20px 50px rgba(0,0,0,0.18);
 }
+.modal-compact { width: min(460px, calc(100vw - 24px)); }
+.confirm-copy { margin: 0 0 16px; font-size: 13.5px; line-height: 1.55; color: var(--muted); }
 .modal::backdrop { background: rgba(17,17,17,0.42); }
 .modal-head {
   display: flex; justify-content: space-between; align-items: flex-start;

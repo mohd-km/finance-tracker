@@ -60,24 +60,33 @@ async function postJson(fetcher, url, headers, body, timeoutMs = 45_000) {
 
 function apiProvider(kind, env, fetcher) {
   if (kind === 'openai' && env.OPENAI_API_KEY?.trim()) {
-    return async (prompt) => {
+    return async (prompt, opts = {}) => {
+      const model = opts.tier === 'think'
+        ? (env.OPENAI_THINK_MODEL || env.OPENAI_MODEL || 'gpt-4o')
+        : (env.OPENAI_FAST_MODEL || env.OPENAI_MODEL || 'gpt-4o-mini');
       const data = await postJson(fetcher, 'https://api.openai.com/v1/chat/completions',
         { Authorization: `Bearer ${env.OPENAI_API_KEY}` },
-        { model: env.OPENAI_MODEL || 'gpt-4o-mini', messages: [{ role: 'user', content: prompt }], temperature: 0.2 });
+        { model, messages: [{ role: 'user', content: prompt }], temperature: 0.2 });
       return data.choices?.[0]?.message?.content?.trim();
     };
   }
   if (kind === 'anthropic' && env.ANTHROPIC_API_KEY?.trim()) {
-    return async (prompt) => {
+    return async (prompt, opts = {}) => {
+      const model = opts.tier === 'think'
+        ? (env.ANTHROPIC_THINK_MODEL || env.ANTHROPIC_MODEL || 'claude-3-5-sonnet-latest')
+        : (env.ANTHROPIC_FAST_MODEL || env.ANTHROPIC_MODEL || 'claude-3-5-haiku-latest');
       const data = await postJson(fetcher, 'https://api.anthropic.com/v1/messages',
         { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
-        { model: env.ANTHROPIC_MODEL || 'claude-3-5-haiku-latest', max_tokens: 500, messages: [{ role: 'user', content: prompt }] });
+        { model, max_tokens: 500, messages: [{ role: 'user', content: prompt }] });
       return data.content?.filter((p) => p.type === 'text').map((p) => p.text).join('\n').trim();
     };
   }
   if (kind === 'gemini-api' && env.GEMINI_API_KEY?.trim()) {
-    return async (prompt) => {
-      const model = encodeURIComponent(env.GEMINI_MODEL || 'gemini-2.5-flash');
+    return async (prompt, opts = {}) => {
+      const rawModel = opts.tier === 'think'
+        ? (env.GEMINI_THINK_MODEL || env.GEMINI_MODEL || 'gemini-2.5-pro')
+        : (env.GEMINI_FAST_MODEL || env.GEMINI_MODEL || 'gemini-2.5-flash');
+      const model = encodeURIComponent(rawModel);
       const data = await postJson(fetcher, `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
         { 'x-goog-api-key': env.GEMINI_API_KEY },
         { contents: [{ role: 'user', parts: [{ text: prompt }] }] });
