@@ -1,6 +1,6 @@
 # Personal Finance Tracker
 
-A standalone, zero-dependency personal finance tracker built for calm monthly visibility on your own machine. It supports any currency (defaulting to INR with a live UI selector for USD, EUR, GBP, SGD, AED, AUD, CAD, and JPY), uses a 100% user-configurable taxonomy with optional custom rules (zero hardcoded thresholds), runs a pluggable 3-tier enrichment pipeline (regex email alerts, zero-token receipt cross-check, and optional browser-agent order-history enrichment), renders 6-month SVG stats, and pairs with an Option A Input Engine (`Auto` + opt-in `Fast`/`Think` toggle).
+A standalone, zero-dependency personal finance tracker built for calm monthly visibility on your own machine. It supports any currency (defaulting to INR with a live UI selector for USD, EUR, GBP, SGD, AED, AUD, CAD, and JPY), uses a 100% user-configurable taxonomy with optional custom rules (zero hardcoded thresholds), runs a pluggable 3-tier enrichment pipeline (regex email alerts, zero-token receipt cross-check, and optional browser-agent order-history enrichment), renders 6-month SVG stats, and pairs with an adaptive Input Engine (`Auto` + opt-in `Fast`/`Think` toggle).
 
 Live interactive demo: [finance.mohammed-km.in](https://finance.mohammed-km.in/)
 
@@ -24,7 +24,7 @@ Most budgeting apps lock automatic transaction tracking behind a paid cloud subs
   - Monthly allocation math: recurring bills normalize to `/mo` and `/day` (30-day baseline), combined with non-recurring daily pace.
   - Tag filter pill bar with right-aligned `Last updated` status and custom in-app Refresh confirmation modal.
   - SVG Stats modal with KPI cards, category donuts, 6-month month-on-month grouped bars, and daily spend bars.
-  - Option A Input Engine (`Auto` default + opt-in `Fast` / `Think` toggle) with delivery ticks, live progress stages, full-screen History, quoted replies, in-place edits with automatic ledger sync, one-tap Retry, attachments, and two-tap Clear.
+  - Adaptive Input Engine (`Auto` default + opt-in `Fast` / `Think` toggle) with delivery ticks, live progress stages, full-screen History, quoted replies, in-place edits with automatic ledger sync, one-tap Retry, attachments, and two-tap Clear.
 
 ## 3-tier enrichment architecture
 
@@ -78,7 +78,7 @@ npm test
 This repository is 100% standalone and requires no other tools. When paired with sibling tools from the same open-source personal stack, each boundary stays clean and file- or HTTP-driven:
 
 - **`agent-browser-bridge`** ([github.com/mohd-km/agent-browser-bridge](https://github.com/mohd-km/agent-browser-bridge)): `src/browser-enricher.mjs` connects to your authenticated browser-agent bridge (`createBrowserBridgeAdapter`) to pull past order and ride history from e-commerce, delivery, and ride-hailing portals when email receipts are missing or unitemized.
-- **`input-engine`** ([github.com/mohd-km/input-engine](https://github.com/mohd-km/input-engine)): `src/input-engine.mjs` implements the same Option A (`Auto` + opt-in `Fast`/`Think`) message/job contract (`/api/input/messages`, `/api/input/jobs/:id`) so the finance dock can plug directly into a shared multi-workspace Input Engine.
+- **`input-engine`** ([github.com/mohd-km/input-engine](https://github.com/mohd-km/input-engine)): `src/input-engine.mjs` implements the same adaptive (`Auto` + opt-in `Fast`/`Think`) message/job contract (`/api/input/messages`, `/api/input/jobs/:id`) so the finance dock can plug directly into a shared multi-workspace Input Engine.
 - **`memory-hub`** ([github.com/mohd-km/memory-hub](https://github.com/mohd-km/memory-hub)): exposes `/api/finance` and `/api/finance/refresh` as a clean JSON view that Memory Hub can surface as a workspace card or query for monthly spend, recurring allocations, and tag splits without touching bank credentials.
 - **`inbound-email-agent`** ([github.com/mohd-km/inbound-email-agent](https://github.com/mohd-km/inbound-email-agent)): forwards verified bank debit alerts, platform order receipts, and ride invoices into `POST /api/finance/parse-email` or the inbox feed, where `src/classifier.mjs` and `src/enrichment.mjs` classify, cross-check, and lock-merge them with zero LLM tokens.
 
@@ -88,8 +88,8 @@ This repository is 100% standalone and requires no other tools. When paired with
 | Personal Finance Tracker | [finance.mohammed-km.in](https://finance.mohammed-km.in) | [finance-tracker](https://github.com/mohd-km/finance-tracker) |
 | Agent Browser Bridge | [browser.mohammed-km.in](https://browser.mohammed-km.in) | [agent-browser-bridge](https://github.com/mohd-km/agent-browser-bridge) |
 | Input Engine | [input.mohammed-km.in](https://input.mohammed-km.in) | [input-engine](https://github.com/mohd-km/input-engine) |
-| Memory Hub | [memory.mohammed-km.in](https://memory.mohammed-km.in) | [memory-hub](https://github.com/mohd-km/memory-hub) |
-| Inbound Email Agent | [email.mohammed-km.in](https://email.mohammed-km.in) | [inbound-email-agent](https://github.com/mohd-km/inbound-email-agent) |
+| Memory Hub | [hub.mohammed-km.in](https://hub.mohammed-km.in) | [memory-hub](https://github.com/mohd-km/memory-hub) |
+| Inbound Email Agent | [mail.mohammed-km.in](https://mail.mohammed-km.in) | [inbound-email-agent](https://github.com/mohd-km/inbound-email-agent) |
 
 ## License
 
