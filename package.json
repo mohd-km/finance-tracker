@@ -9,7 +9,8 @@
     "demo": "FINANCE_DEMO=1 node server.mjs",
     "setup": "node setup.mjs",
     "ingest": "node src/ingest-cli.mjs",
-    "test": "node --test test.mjs"
+    "test": "node --test test.mjs portfolio.test.mjs",
+    "portfolio": "node src/portfolio-cli.mjs"
   },
   "engines": {
     "node": ">=20.0.0"
@@ -21,6 +22,9 @@
     "budgeting",
     "zero-dependency",
     "local-first",
-    "pwa"
+    "pwa",
+    "portfolio-risk",
+    "risk-gate",
+    "kill-switch"
   ]
 }
