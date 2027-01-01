@@ -1,0 +1,11 @@
+{
+  "baseCurrency": "INR",
+  "fxRates": { "USD": 83, "EUR": 90 },
+  "limits": { "maxPositionPct": 25, "maxSectorPct": 40, "maxGeographyPct": 70 },
+  "feeds": { "maxAgeSeconds": 300, "parityTolerancePct": 1 },
+  "ladder": {
+    "stage": "SIM",
+    "caps": { "SCOUT": 5000, "LIVE": 50000 },
+    "requirements": { "SCOUT": { "sessions": 20 }, "LIVE": { "sessions": 40 } }
+  }
+}
