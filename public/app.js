@@ -366,12 +366,12 @@ function renderStatsContent(view) {
       </div>
       <div class="stats-kpi">
         <div class="stat-label">Peak Spend Day</div>
-        <div class="stats-kpi-val">${peak ? fmtMoney(peak.amount) : '—'}</div>
+        <div class="stats-kpi-val">${peak ? fmtMoney(peak.amount) : '-'}</div>
         <div class="stat-sub">${peak ? `Day ${peak.day} of ${esc(fmtMonth(view.month))}` : 'No spend recorded'}</div>
       </div>
       <div class="stats-kpi">
         <div class="stat-label">Top Category</div>
-        <div class="stats-kpi-val">${topCat ? esc(topCat.label) : '—'}</div>
+        <div class="stats-kpi-val">${topCat ? esc(topCat.label) : '-'}</div>
         <div class="stat-sub">${topCat ? `${fmtMoney(topCat.total)} (${topCat.sharePct}%)` : 'No non-recurring spend'}</div>
       </div>
     </div>
